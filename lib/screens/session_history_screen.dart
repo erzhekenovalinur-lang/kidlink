@@ -45,7 +45,7 @@ class _SessionHistoryScreenState extends State<SessionHistoryScreen> {
           return ListView.separated(
             padding: const EdgeInsets.all(16),
             itemCount: list.length,
-            separatorBuilder: (_, __) => const Divider(),
+            separatorBuilder: (_, _) => const Divider(),
             itemBuilder: (context, i) {
               final r = list[i];
               final dur = (r.createdAt != null && r.endedAt != null)

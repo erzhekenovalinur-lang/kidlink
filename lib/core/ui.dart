@@ -3,18 +3,18 @@ import 'package:flutter/material.dart';
 void toast(BuildContext c, String m) =>
     ScaffoldMessenger.of(c).showSnackBar(SnackBar(content: Text(m)));
 
-String _2(int n) => n.toString().padLeft(2, '0');
+String _pad2(int n) => n.toString().padLeft(2, '0');
 
 String fmtDateTime(DateTime d) {
   final l = d.toLocal();
-  return '${_2(l.day)}.${_2(l.month)}.${l.year} ${_2(l.hour)}:${_2(l.minute)}';
+  return '${_pad2(l.day)}.${_pad2(l.month)}.${l.year} ${_pad2(l.hour)}:${_pad2(l.minute)}';
 }
 
 String fmtDuration(int seconds) {
   final h = seconds ~/ 3600;
   final m = (seconds % 3600) ~/ 60;
   final s = seconds % 60;
-  return h > 0 ? '${_2(h)}:${_2(m)}:${_2(s)}' : '${_2(m)}:${_2(s)}';
+  return h > 0 ? '${_pad2(h)}:${_pad2(m)}:${_pad2(s)}' : '${_pad2(m)}:${_pad2(s)}';
 }
 
 String reasonText(String? r) {

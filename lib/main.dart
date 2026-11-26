@@ -44,7 +44,7 @@ class AuthGate extends StatelessWidget {
         }
         return ValueListenableBuilder<int>(
           valueListenable: authRefresh,
-          builder: (context, _, __) {
+          builder: (context, _, _) {
             final user = FirebaseAuth.instance.currentUser;
             if (user == null) return const WelcomeScreen();
             if (user.isAnonymous) return const ChildDashboard();

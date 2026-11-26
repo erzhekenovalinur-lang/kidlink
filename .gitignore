@@ -2,3 +2,9 @@ node_modules/
 .firebase/
 *-debug.log
 *.tsbuildinfo
+# Flutter / IDE
+.dart_tool/
+.flutter-plugins-dependencies
+build/
+.idea/
+*.iml
