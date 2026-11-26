@@ -20,6 +20,28 @@ service cloud.firestore {
       return prev == null || request.time > prev + duration.value(30, 's');
     }
 
+    // ---------- лимит событий: не больше 30 за 10 минут с одного устройства ----------
+    // Счётчик живёт в devices/{childUid}: evWindowStart (начало окна), evCount, evLast (id
+    // последнего события). Каждое событие создаётся в одном батче со «шагом» счётчика:
+    // либо +1 в текущем окне, либо новое окно, если старое истекло.
+    function evCounterOk() {
+      let b = resource == null ? {} : resource.data;
+      let a = request.resource.data;
+      let untouched = a.get('evWindowStart', null) == b.get('evWindowStart', null)
+        && a.get('evCount', null) == b.get('evCount', null)
+        && a.get('evLast', null) == b.get('evLast', null);
+      let expired = b.get('evWindowStart', null) == null
+        || request.time > b.evWindowStart + duration.value(10, 'm');
+      let reset = expired && a.get('evWindowStart', null) == request.time && a.get('evCount', null) == 1;
+      let bump = b.get('evWindowStart', null) != null
+        && a.get('evWindowStart', null) == b.evWindowStart
+        && b.get('evCount', null) is int
+        && a.get('evCount', null) == b.evCount + 1
+        && a.evCount <= 30;
+      return untouched
+        || ((reset || bump) && a.get('evLast', null) is string && a.evLast != b.get('evLast', null));
+    }
+
     // ---------- одноразовые коды привязки ----------
     // Список читать нельзя. Читать по точному коду могут: любой детский (анонимный)
     // аккаунт (чтобы ввести код) и сам родитель-владелец.
@@ -70,10 +92,12 @@ service cloud.firestore {
     // ---------- состояние устройства ребёнка ----------
     match /devices/{childUid} {
       allow create, update: if signedIn() && request.auth.uid == childUid
-        && request.resource.data.keys().hasOnly(['ready', 'inSession', 'monitoring', 'lastSeen'])
+        && request.resource.data.keys().hasOnly(
+             ['ready', 'inSession', 'monitoring', 'lastSeen', 'evWindowStart', 'evCount', 'evLast'])
         && request.resource.data.get('ready', false) is bool
         && request.resource.data.get('inSession', false) is bool
-        && request.resource.data.get('monitoring', false) is bool;
+        && request.resource.data.get('monitoring', false) is bool
+        && evCounterOk();
       allow read: if signedIn()
         && (request.auth.uid == childUid
             || (linkExists(childUid) && linkOf(childUid).parentUid == request.auth.uid));
@@ -92,6 +116,8 @@ service cloud.firestore {
              ['parentUid', 'childUid', 'type', 'label', 'confidence', 'createdAt',
               'modelVersion', 'isTest', 'seen', 'expireAt'])
         && request.resource.data.childUid == request.auth.uid
+        // В том же батче счётчик лимита сделал шаг именно для этого события.
+        && getAfter(/databases/$(database)/documents/devices/$(request.auth.uid)).data.get('evLast', null) == eventId
         && linkExists(request.auth.uid)
         && linkOf(request.auth.uid).parentUid == request.resource.data.parentUid
         && request.resource.data.type in

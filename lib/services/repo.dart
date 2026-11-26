@@ -251,6 +251,33 @@ class Repo {
 
   // ---------- события распознавания ----------
 
+  // Лимит событий (firestore.rules, evCounterOk): не больше 30 за 10 минут с устройства.
+  // Счётчик лежит в devices/{uid}; каждое событие идёт одним батчем с его шагом.
+  // Окно ведём по своим часам с запасом в минуту: новое окно правила разрешают
+  // только когда старому больше 10 минут по часам сервера.
+  static const int eventLimit = 30;
+  static const Duration _eventWindow = Duration(minutes: 11);
+  static Future<void>? _quotaLoad;
+  static DateTime? _quotaWindowStart;
+  static int _quotaCount = 0;
+
+  static Future<void> _loadQuota() async {
+    try {
+      final m = (await _db.collection('devices').doc(uid).get()).data();
+      final ws = m?['evWindowStart'];
+      // Время окна с сервера переводим на свои часы приблизительно: если окна нет
+      // или оно старое, начнём новое.
+      _quotaWindowStart = ws is Timestamp ? ws.toDate() : null;
+      _quotaCount = (m?['evCount'] as num?)?.toInt() ?? 0;
+    } catch (_) {
+      _quotaWindowStart = null;
+      _quotaCount = 0;
+    }
+  }
+
+  /// После отказа сервера или удаления данных: перечитать счётчик при следующем событии.
+  static void resetEventQuota() => _quotaLoad = null;
+
   /// Событие распознавания: только тип, уверенность и время, без звука.
   /// Тестовое событие (isTest) всегда помечается типом 'test' (проверяют правила).
   static Future<void> createEvent({
@@ -260,8 +287,28 @@ class Repo {
     required double confidence,
     required String modelVersion,
     bool isTest = false,
-  }) {
-    return _db.collection('events').add({
+  }) async {
+    await (_quotaLoad ??= _loadQuota());
+    // Дальше без await до batch.commit: два события подряд не должны оба начать новое окно.
+    final now = DateTime.now();
+    final ws = _quotaWindowStart;
+    final newWindow = ws == null || now.isAfter(ws.add(_eventWindow));
+    if (!newWindow && _quotaCount >= eventLimit) {
+      throw AppError('Лимит: не больше $eventLimit событий за 10 минут. '
+          'Событие не отправлено.');
+    }
+    final ref = _db.collection('events').doc();
+    final Map<String, dynamic> step;
+    if (newWindow) {
+      _quotaWindowStart = now;
+      _quotaCount = 1;
+      step = {'evWindowStart': FieldValue.serverTimestamp(), 'evCount': 1, 'evLast': ref.id};
+    } else {
+      _quotaCount++;
+      step = {'evCount': FieldValue.increment(1), 'evLast': ref.id};
+    }
+    final batch = _db.batch();
+    batch.set(ref, {
       'parentUid': parentUid,
       'childUid': uid,
       'type': type,
@@ -271,8 +318,15 @@ class Repo {
       'modelVersion': modelVersion,
       'isTest': isTest,
       'seen': false,
-      'expireAt': Timestamp.fromDate(DateTime.now().add(const Duration(days: 30))),
+      'expireAt': Timestamp.fromDate(now.add(const Duration(days: 30))),
     });
+    batch.set(_db.collection('devices').doc(uid), step, SetOptions(merge: true));
+    try {
+      await batch.commit();
+    } on FirebaseException {
+      resetEventQuota();
+      rethrow;
+    }
   }
 
   static Stream<List<EventRecord>> parentEvents() => _db
@@ -326,6 +380,7 @@ class Repo {
         _db.collection('devices').doc(myUid),
         _db.collection('links').doc(myUid),
       ]);
+      resetEventQuota();
       return;
     }
     final sessions =

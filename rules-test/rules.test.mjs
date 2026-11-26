@@ -6,7 +6,7 @@ import {
   assertFails, assertSucceeds, initializeTestEnvironment,
 } from '@firebase/rules-unit-testing';
 import {
-  Timestamp, collection, deleteDoc, deleteField, doc, getDoc, getDocs, query,
+  Timestamp, collection, deleteDoc, deleteField, doc, getDoc, getDocs, increment, query,
   serverTimestamp, setDoc, updateDoc, where, writeBatch,
 } from 'firebase/firestore';
 
@@ -39,6 +39,23 @@ function eventData(over = {}) {
 /** Исходные данные пишутся в обход правил. */
 async function seed(fn) {
   await env.withSecurityRulesDisabled(async (ctx) => fn(ctx.firestore()));
+}
+
+/** Шаг счётчика лимита событий так же, как делает приложение: новое окно или +1. */
+async function counterStep(deviceUid, eventId, { forceReset = false } = {}) {
+  let state;
+  await seed(async (db) => { state = (await getDoc(doc(db, 'devices', deviceUid))).data(); });
+  return state?.evWindowStart && !forceReset
+    ? { evCount: increment(1), evLast: eventId }
+    : { evWindowStart: serverTimestamp(), evCount: 1, evLast: eventId };
+}
+
+/** Событие создаётся одним батчем со шагом счётчика в devices/{deviceUid}. */
+async function addEvent(db, deviceUid, id, data, { withCounter = true, forceReset = false } = {}) {
+  const b = writeBatch(db);
+  b.set(doc(db, 'events', id), data);
+  if (withCounter) b.set(doc(db, 'devices', deviceUid), await counterStep(deviceUid, id, { forceReset }), { merge: true });
+  return b.commit();
 }
 
 before(async () => {
@@ -79,57 +96,57 @@ describe('изоляция родителей', () => {
   });
 
   test('ребёнок не создаёт событие с чужим parentUid', async () => {
-    await assertFails(setDoc(doc(child(CHILD_A), 'events', 'e1'), eventData({ parentUid: PARENT_B })));
+    await assertFails(addEvent(child(CHILD_A), CHILD_A, 'e1', eventData({ parentUid: PARENT_B })));
   });
 
   test('ребёнок не создаёт событие от имени другого ребёнка', async () => {
-    await assertFails(setDoc(doc(child(CHILD_A), 'events', 'e1'), eventData({ childUid: CHILD_B })));
+    await assertFails(addEvent(child(CHILD_A), CHILD_A, 'e1', eventData({ childUid: CHILD_B })));
   });
 
   test('непривязанный ребёнок не создаёт события', async () => {
-    await assertFails(setDoc(doc(child(CHILD_NEW), 'events', 'e1'), eventData({ childUid: CHILD_NEW })));
+    await assertFails(addEvent(child(CHILD_NEW), CHILD_NEW, 'e1', eventData({ childUid: CHILD_NEW })));
   });
 
   test('родитель не может создать событие', async () => {
-    await assertFails(setDoc(doc(parent(PARENT_A), 'events', 'e1'), eventData()));
+    await assertFails(addEvent(parent(PARENT_A), CHILD_A, 'e1', eventData()));
   });
 });
 
 describe('события: формат', () => {
   test('корректное настоящее событие принимается', async () => {
-    await assertSucceeds(setDoc(doc(child(CHILD_A), 'events', 'e1'), eventData()));
+    await assertSucceeds(addEvent(child(CHILD_A), CHILD_A, 'e1', eventData()));
   });
 
   test('корректное тестовое событие принимается', async () => {
-    await assertSucceeds(setDoc(doc(child(CHILD_A), 'events', 'e1'), eventData({ type: 'test', isTest: true })));
+    await assertSucceeds(addEvent(child(CHILD_A), CHILD_A, 'e1', eventData({ type: 'test', isTest: true })));
   });
 
   test('isTest и type == test неразделимы', async () => {
     const db = child(CHILD_A);
-    await assertFails(setDoc(doc(db, 'events', 'e1'), eventData({ type: 'test', isTest: false })));
-    await assertFails(setDoc(doc(db, 'events', 'e2'), eventData({ type: 'glass', isTest: true })));
+    await assertFails(addEvent(db, CHILD_A, 'e1', eventData({ type: 'test', isTest: false })));
+    await assertFails(addEvent(db, CHILD_A, 'e2', eventData({ type: 'glass', isTest: true })));
   });
 
   test('seen при создании только false', async () => {
-    await assertFails(setDoc(doc(child(CHILD_A), 'events', 'e1'), eventData({ seen: true })));
+    await assertFails(addEvent(child(CHILD_A), CHILD_A, 'e1', eventData({ seen: true })));
   });
 
   test('поля вне списка отклоняются', async () => {
-    await assertFails(setDoc(doc(child(CHILD_A), 'events', 'e1'), eventData({ audio: 'xxx' })));
+    await assertFails(addEvent(child(CHILD_A), CHILD_A, 'e1', eventData({ audio: 'xxx' })));
   });
 
   test('неизвестный тип и уверенность вне [0,1] отклоняются', async () => {
     const db = child(CHILD_A);
-    await assertFails(setDoc(doc(db, 'events', 'e1'), eventData({ type: 'dog' })));
-    await assertFails(setDoc(doc(db, 'events', 'e2'), eventData({ confidence: 1.5 })));
+    await assertFails(addEvent(db, CHILD_A, 'e1', eventData({ type: 'dog' })));
+    await assertFails(addEvent(db, CHILD_A, 'e2', eventData({ confidence: 1.5 })));
   });
 
   test('createdAt должен быть серверным временем', async () => {
-    await assertFails(setDoc(doc(child(CHILD_A), 'events', 'e1'), eventData({ createdAt: Timestamp.fromMillis(0) })));
+    await assertFails(addEvent(child(CHILD_A), CHILD_A, 'e1', eventData({ createdAt: Timestamp.fromMillis(0) })));
   });
 
   test('expireAt не дальше 31 дня', async () => {
-    await assertFails(setDoc(doc(child(CHILD_A), 'events', 'e1'),
+    await assertFails(addEvent(child(CHILD_A), CHILD_A, 'e1',
       eventData({ expireAt: Timestamp.fromMillis(Date.now() + 365 * 86_400_000) })));
   });
 
@@ -138,6 +155,56 @@ describe('события: формат', () => {
     const db = parent(PARENT_A);
     await assertSucceeds(updateDoc(doc(db, 'events', 'evA'), { seen: true }));
     await assertFails(updateDoc(doc(db, 'events', 'evA'), { type: 'test' }));
+  });
+});
+
+describe('лимит событий (30 за 10 минут)', () => {
+  const db = () => child(CHILD_A);
+  const setCounter = (fields) => seed((s) => setDoc(doc(s, 'devices', CHILD_A), fields, { merge: true }));
+
+  test('событие без шага счётчика отклоняется', async () => {
+    await assertFails(addEvent(db(), CHILD_A, 'e1', eventData(), { withCounter: false }));
+  });
+
+  test('шаг счётчика с id другого события не засчитывается', async () => {
+    const d = db();
+    const b = writeBatch(d);
+    b.set(doc(d, 'events', 'e1'), eventData());
+    b.set(doc(d, 'devices', CHILD_A), { evWindowStart: serverTimestamp(), evCount: 1, evLast: 'other' }, { merge: true });
+    await assertFails(b.commit());
+  });
+
+  test('подряд несколько событий в одном окне проходят', async () => {
+    for (let i = 1; i <= 5; i++) await assertSucceeds(addEvent(db(), CHILD_A, `e${i}`, eventData()));
+  });
+
+  test('31-е событие в окне отклоняется', async () => {
+    await setCounter({ evWindowStart: Timestamp.now(), evCount: 29, evLast: 'old' });
+    await assertSucceeds(addEvent(db(), CHILD_A, 'e30', eventData()));
+    await assertFails(addEvent(db(), CHILD_A, 'e31', eventData()));
+  });
+
+  test('новое окно нельзя начать, пока старое не истекло', async () => {
+    await setCounter({ evWindowStart: Timestamp.now(), evCount: 30, evLast: 'old' });
+    await assertFails(addEvent(db(), CHILD_A, 'e1', eventData(), { forceReset: true }));
+  });
+
+  test('после 10 минут окно начинается заново', async () => {
+    await setCounter({ evWindowStart: minutes(-11), evCount: 30, evLast: 'old' });
+    await assertSucceeds(addEvent(db(), CHILD_A, 'e1', eventData(), { forceReset: true }));
+  });
+
+  test('ребёнок не может сбросить или подкрутить счётчик напрямую', async () => {
+    await setCounter({ evWindowStart: Timestamp.now(), evCount: 30, evLast: 'old' });
+    await assertFails(updateDoc(doc(db(), 'devices', CHILD_A), { evCount: 0 }));
+    await assertFails(updateDoc(doc(db(), 'devices', CHILD_A), { evCount: 5, evLast: 'x' }));
+    await assertFails(updateDoc(doc(db(), 'devices', CHILD_A), { evWindowStart: serverTimestamp(), evCount: 1, evLast: 'x' }));
+  });
+
+  test('обычная отметка присутствия не трогает счётчик и проходит', async () => {
+    await setCounter({ evWindowStart: Timestamp.now(), evCount: 30, evLast: 'old' });
+    await assertSucceeds(setDoc(doc(db(), 'devices', CHILD_A),
+      { ready: true, inSession: false, monitoring: true, lastSeen: serverTimestamp() }, { merge: true }));
   });
 });
 
