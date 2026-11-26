@@ -114,7 +114,8 @@ class _ChildCardState extends State<_ChildCard> {
       context: context,
       builder: (c) => AlertDialog(
         title: const Text('Отвязать устройство?'),
-        content: Text('«${widget.link.childName}» больше не будет доступен для запросов.'),
+        content: Text('«${widget.link.childName}» больше не будет доступен для запросов. '
+            'События этого телефона тоже будут удалены.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Отмена')),
           FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Отвязать')),

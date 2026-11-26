@@ -85,8 +85,12 @@ export async function markSeen(ids: string[]): Promise<void> {
   }
 }
 
-export async function unlinkChild(childUid: string): Promise<void> {
-  await deleteDoc(doc(db, 'devices', childUid)).catch(() => undefined); // сначала devices, пока есть связь
+/** Отвязка: события этого ребёнка, затем devices (правило смотрит на связь), затем сама связь. */
+export async function unlinkChild(parentUid: string, childUid: string): Promise<void> {
+  const events = await getDocs(query(collection(db, 'events'),
+    where('parentUid', '==', parentUid), where('childUid', '==', childUid)));
+  await deleteAll(events.docs);
+  await deleteDoc(doc(db, 'devices', childUid)).catch(() => undefined);
   await deleteDoc(doc(db, 'links', childUid));
 }
 

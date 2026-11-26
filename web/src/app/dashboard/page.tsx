@@ -16,7 +16,7 @@ function status(d: DeviceState | null): { text: string; ok: boolean } {
   return { text: 'Нет данных об устройстве', ok: false };
 }
 
-function ChildCard({ link }: { link: ChildLink }) {
+function ChildCard({ link, parentUid }: { link: ChildLink; parentUid: string }) {
   const [dev, setDev] = useState<DeviceState | null>(null);
   const [, force] = useState(0);
   useEffect(() => watchDevice(link.childUid, setDev), [link.childUid]);
@@ -27,7 +27,9 @@ function ChildCard({ link }: { link: ChildLink }) {
       <h2 style={{ margin: 0 }}>{link.childName}</h2>
       <p style={{ color: s.ok ? 'var(--ok)' : 'var(--muted)' }}>{s.text}</p>
       <button className="ghost danger" onClick={async () => {
-        if (confirm(`Отвязать телефон «${link.childName}»?`)) await unlinkChild(link.childUid);
+        if (!confirm(`Отвязать телефон «${link.childName}»? События этого телефона тоже будут удалены.`)) return;
+        try { await unlinkChild(parentUid, link.childUid); }
+        catch (e) { alert(`Не удалось отвязать: ${e instanceof Error ? e.message : String(e)}`); }
       }}>Отвязать</button>
     </div>
   );
@@ -45,7 +47,7 @@ export default function Dashboard() {
           <p>Пока нет привязанных телефонов.</p>
           <Link className="btn" href="/pair/">Привязать телефон ребёнка</Link>
         </div>
-      ) : links.map((l) => <ChildCard key={l.childUid} link={l} />)}
+      ) : links.map((l) => <ChildCard key={l.childUid} link={l} parentUid={user!.uid} />)}
       <p className="muted">
         KidLink помогает заметить опасный звук, но не заменяет присмотр за ребёнком и может ошибаться.
         Отсутствие событий не гарантирует безопасность.

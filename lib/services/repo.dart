@@ -154,8 +154,20 @@ class Repo {
     await batch.commit();
   }
 
-  static Future<void> unlink(String childUid) =>
-      _db.collection('links').doc(childUid).delete();
+  /// Отвязка: события этого ребёнка, затем devices (правило смотрит на связь),
+  /// затем сама связь. Так же делает сайт (web/src/lib/repo.ts).
+  static Future<void> unlink(String childUid) async {
+    final events = await _db
+        .collection('events')
+        .where('parentUid', isEqualTo: uid)
+        .where('childUid', isEqualTo: childUid)
+        .get();
+    await _deleteDocs(events.docs.map((d) => d.reference).toList());
+    try {
+      await _db.collection('devices').doc(childUid).delete();
+    } on FirebaseException catch (_) {}
+    await _db.collection('links').doc(childUid).delete();
+  }
 
   static Stream<DocumentSnapshot<Map<String, dynamic>>> deviceStream(
           String childUid) =>
