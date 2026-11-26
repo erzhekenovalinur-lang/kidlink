@@ -1,0 +1,11 @@
+{
+  "name": "kidlink-ci",
+  "private": true,
+  "description": "Проверки всего репозитория. Нужны: Node 20+, Firebase CLI, Java 21+ (эмулятор), Flutter.",
+  "scripts": {
+    "test:rules": "firebase emulators:exec --project demo-kidlink --only firestore \"npm --prefix rules-test test\"",
+    "check:web": "npm --prefix web run typecheck && npm --prefix web run build",
+    "check:flutter": "flutter analyze && flutter test",
+    "check": "npm run test:rules && npm run check:web && npm run check:flutter"
+  }
+}

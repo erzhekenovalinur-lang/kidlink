@@ -25,7 +25,8 @@ service cloud.firestore {
     // аккаунт (чтобы ввести код) и сам родитель-владелец.
     match /pairings/{code} {
       allow get: if signedIn() && (isAnon() || resource.data.parentUid == request.auth.uid);
-      allow list: if false;
+      // Список - только своих кодов (запрос с фильтром parentUid == uid): нужно для удаления аккаунта.
+      allow list: if signedIn() && !isAnon() && resource.data.parentUid == request.auth.uid;
       allow create: if verifiedParent()
         && request.resource.data.parentUid == request.auth.uid
         && request.resource.data.childUid == null
@@ -49,9 +50,12 @@ service cloud.firestore {
       allow read: if signedIn()
         && (request.auth.uid == childUid || resource.data.parentUid == request.auth.uid);
 
+      // Код должен быть ещё действителен: иначе отвязанный ребёнок мог бы
+      // восстановить связь старым кодом без участия родителя.
       allow create, update: if signedIn() && isAnon() && request.auth.uid == childUid
         && pairingAfter(request.resource.data.pairingCode).childUid == request.auth.uid
-        && pairingAfter(request.resource.data.pairingCode).parentUid == request.resource.data.parentUid;
+        && pairingAfter(request.resource.data.pairingCode).parentUid == request.resource.data.parentUid
+        && request.time < pairingAfter(request.resource.data.pairingCode).expiresAt;
 
       // Родитель может менять только отметку времени последнего запроса (ограничение частоты).
       allow update: if verifiedParent() && resource.data.parentUid == request.auth.uid
@@ -104,7 +108,8 @@ service cloud.firestore {
         // Тестовое событие обязано иметь тип test, настоящее - не может его иметь.
         && ((request.resource.data.isTest == true) == (request.resource.data.type == 'test'))
         && request.resource.data.seen == false
-        && request.resource.data.expireAt is timestamp;
+        && request.resource.data.expireAt is timestamp
+        && request.resource.data.expireAt <= request.time + duration.value(31, 'd');
 
       allow read: if signedIn()
         && (resource.data.parentUid == request.auth.uid || resource.data.childUid == request.auth.uid);
