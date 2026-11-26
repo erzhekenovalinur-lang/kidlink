@@ -37,12 +37,24 @@ class SoundMonitorService : Service() {
         @Volatile var running = false
             private set
         @Volatile private var info: Map<String, Any?> = emptyMap()
+        @Volatile private var startingAt = 0L
 
         fun status(): Map<String, Any?> = HashMap(info).apply { put("running", running) }
 
         /** Вызывается из Activity по нажатию пользователя. Проверки и загрузка модели здесь. */
         fun start(activity: Activity): Map<String, Any?> {
             if (running) return status()
+            // Повторное нажатие, пока сервис ещё стартует: модель уже загружена и передана
+            // сервису. Вторая загрузка заменила бы её и оставила первую незакрытой.
+            val pending = MonitorBus.classifier
+            if (pending != null) {
+                if (SystemClock.elapsedRealtime() - startingAt < 10_000) {
+                    return HashMap(info).apply { put("running", true) }
+                }
+                // Сервис так и не стартовал: закрываем зависшую модель и пробуем заново.
+                pending.close()
+                MonitorBus.classifier = null
+            }
 
             if (activity.checkSelfPermission(Manifest.permission.RECORD_AUDIO)
                 != PackageManager.PERMISSION_GRANTED
@@ -57,6 +69,7 @@ class SoundMonitorService : Service() {
             val clf = YamnetClassifier.load(activity) // бросает MonitorException
             val detector = EventDetector(DefaultCategories.all, clf.labels)
             MonitorBus.classifier = clf
+            startingAt = SystemClock.elapsedRealtime()
             info = mapOf(
                 "model" to "${clf.modelVersion}, классов: ${clf.labels.size}",
                 "modelVersion" to clf.modelVersion,
@@ -112,7 +125,7 @@ class SoundMonitorService : Service() {
         )
         val b = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, CHANNEL)
         else Notification.Builder(this)
-        return b.setSmallIcon(applicationInfo.icon)
+        return b.setSmallIcon(R.drawable.ic_stat_mic)
             .setContentTitle("KidLink: микрофон ВКЛЮЧЁН")
             .setContentText("Звуки анализируются на телефоне. Запись не ведётся.")
             .setOngoing(true)
@@ -202,6 +215,7 @@ class SoundMonitorService : Service() {
         var step = 0
         var silentSteps = 0
         var silenceReported = false
+        var zeroReads = 0
         var failReason: String? = null
 
         try {
@@ -210,6 +224,13 @@ class SoundMonitorService : Service() {
                 while (got < HOP && !stopRequested) {
                     val n = rec.read(chunk, got, HOP - got)
                     if (n < 0) { failReason = "Ошибка чтения микрофона ($n)."; break }
+                    if (n == 0) {
+                        // Без паузы цикл крутился бы вхолостую и грел телефон.
+                        if (++zeroReads >= 200) { failReason = "Микрофон перестал отдавать данные."; break }
+                        Thread.sleep(10)
+                        continue
+                    }
+                    zeroReads = 0
                     got += n
                 }
                 if (failReason != null || stopRequested) break
@@ -259,11 +280,17 @@ class SoundMonitorService : Service() {
                 }
             }
         } catch (e: Exception) {
-            failReason = "Ошибка анализа звука: ${e.message}"
+            if (!stopRequested) failReason = "Ошибка анализа звука: ${e.message}"
         } finally {
             // Звук стирается из памяти.
             java.util.Arrays.fill(window, 0f)
             java.util.Arrays.fill(chunk, 0)
+            // Микрофон и модель освобождает этот поток, когда точно перестал ими пользоваться:
+            // закрыть интерпретатор из другого потока посреди classify() - падение в нативном коде.
+            try { rec.stop() } catch (_: Exception) {}
+            try { rec.release() } catch (_: Exception) {}
+            clf.close()
+            if (MonitorBus.classifier === clf) MonitorBus.classifier = null
         }
         if (!stopRequested) {
             // Остановились сами (ошибка): честно сообщаем и выключаем.
@@ -282,22 +309,21 @@ class SoundMonitorService : Service() {
     }
 
     private fun finish(reason: String) {
-        stopRequested = true
-        try { worker?.join(2000) } catch (_: InterruptedException) {}
-        worker = null
-        releaseAll()
+        stopWorker()
         running = false
         MonitorBus.emit(mapOf("kind" to "state", "running" to false, "reason" to reason))
         stopForegroundCompat()
         stopSelf()
     }
 
-    private fun releaseAll() {
+    /** Просит поток остановиться и ждёт его. Сами ресурсы поток освобождает в finally. */
+    private fun stopWorker() {
+        stopRequested = true
+        // stop() прерывает блокирующий read(), поток сразу выходит из цикла.
         try { record?.stop() } catch (_: Exception) {}
-        try { record?.release() } catch (_: Exception) {}
+        try { worker?.join(2000) } catch (_: InterruptedException) {}
+        worker = null
         record = null
-        MonitorBus.classifier?.close()
-        MonitorBus.classifier = null
     }
 
     @Suppress("DEPRECATION")
@@ -309,10 +335,7 @@ class SoundMonitorService : Service() {
     override fun onDestroy() {
         // Страховка: система остановила сервис (например, пользователь смахнул приложение).
         if (running || worker != null) {
-            stopRequested = true
-            try { worker?.join(2000) } catch (_: InterruptedException) {}
-            worker = null
-            releaseAll()
+            stopWorker()
             running = false
             MonitorBus.emit(mapOf("kind" to "state", "running" to false,
                 "reason" to "Мониторинг остановлен системой."))

@@ -58,7 +58,7 @@ class MicService : Service() {
         fun buildStatus(ctx: Context, text: String): Notification {
             ensureChannels(ctx)
             return builder(ctx, STATUS_CHANNEL)
-                .setSmallIcon(ctx.applicationInfo.icon)
+                .setSmallIcon(R.drawable.ic_stat_mic)
                 .setContentTitle("KidLink")
                 .setContentText(text)
                 .setOngoing(true)
@@ -70,7 +70,7 @@ class MicService : Service() {
         fun showAlert(ctx: Context, title: String, text: String) {
             ensureChannels(ctx)
             val b = builder(ctx, ALERT_CHANNEL)
-                .setSmallIcon(ctx.applicationInfo.icon)
+                .setSmallIcon(R.drawable.ic_stat_mic)
                 .setContentTitle(title)
                 .setContentText(text)
                 .setAutoCancel(true)
