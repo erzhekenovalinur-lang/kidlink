@@ -8,3 +8,7 @@ node_modules/
 build/
 .idea/
 *.iml
+
+# Модель скачивается tools/fetch_model.sh
+android/app/src/main/assets/models/*.tflite
+android/app/src/main/assets/models/*.csv
