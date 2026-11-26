@@ -6,7 +6,9 @@ plugins {
 
 android {
     namespace = "com.kidlink.kidlink"
-    compileSdk = flutter.compileSdkVersion
+    // permission_handler_android 14.x требует compileSdk >= 37. targetSdk (поведение на устройстве)
+    // остаётся flutter.targetSdkVersion.
+    compileSdk = maxOf(flutter.compileSdkVersion, 37)
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
@@ -19,7 +21,7 @@ android {
         applicationId = "com.kidlink.kidlink"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
-        minSdk = 23
+        minSdk = flutter.minSdkVersion
         targetSdk = flutter.targetSdkVersion
         // Uses the version code from pubspec.yaml. When using split APKs, 1000 * ABI_VERSION
         // is added automatically by Flutter. (https://developer.android.com/studio/build/configure-apk-splits#configure-APK-versions)

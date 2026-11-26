@@ -62,6 +62,72 @@ class EventDetectorTest {
         repeat(20) { assertTrue(d.process(scores("Shatter" to 0.3f), it * 500L).isEmpty()) }
     }
 
+    @Test fun exactThresholdCountsAsHit() {
+        val d = EventDetector(cats, labels)
+        assertEquals(1, d.process(scores("Shatter" to 0.4f), 0).size)
+    }
+
+    @Test fun hitsOutsideWindowAreForgotten() {
+        // scream: 2 попадания из последних 3 окон. Попадания через 3 тихих окна не складываются.
+        val d = EventDetector(cats, labels)
+        d.process(scores("Screaming" to 0.9f), 0)
+        repeat(3) { d.process(scores(), 500L * (it + 1)) }
+        assertTrue(d.process(scores("Screaming" to 0.9f), 2_000).isEmpty())
+    }
+
+    @Test fun afterFiringHistoryStartsOver() {
+        // После события история очищается: нужно снова minHits окон, даже когда пауза прошла.
+        val d = EventDetector(cats, labels)
+        d.process(scores("Yell" to 0.9f), 0)
+        assertEquals(1, d.process(scores("Yell" to 0.9f), 500).size)
+        assertTrue(d.process(scores("Yell" to 0.9f), 20_000).isEmpty())
+        assertEquals(1, d.process(scores("Yell" to 0.9f), 20_500).size)
+    }
+
+    @Test fun cooldownIsPerCategory() {
+        val d = EventDetector(cats, labels)
+        assertEquals(1, d.process(scores("Shatter" to 0.9f), 0).size)
+        d.process(scores("Shout" to 0.9f), 100)
+        val ev = d.process(scores("Shout" to 0.9f, "Shatter" to 0.9f), 200)
+        assertEquals(listOf("scream"), ev.map { it.type })
+    }
+
+    @Test fun resetClearsCooldown() {
+        val d = EventDetector(cats, labels)
+        d.process(scores("Shatter" to 0.9f), 0)
+        d.reset()
+        assertEquals(1, d.process(scores("Shatter" to 0.9f), 100).size)
+    }
+
+    @Test fun twoCategoriesCanFireInSameWindow() {
+        val d = EventDetector(cats, labels)
+        d.process(scores("Shout" to 0.9f), 0)
+        val ev = d.process(scores("Shout" to 0.9f, "Smash, crash" to 0.7f), 500)
+        assertEquals(setOf("scream", "glass"), ev.map { it.type }.toSet())
+        assertEquals("Smash, crash", ev.first { it.type == "glass" }.label)
+    }
+
+    @Test fun confidenceIsClampedToOne() {
+        val d = EventDetector(cats, labels)
+        assertEquals(1f, d.process(scores("Shatter" to 1.7f), 0)[0].confidence, 0f)
+    }
+
+    @Test fun categoryWithoutKnownClassesNeverFires() {
+        val d = EventDetector(listOf(EventCategory("x", listOf("Nope"), 0.1f, 1, 1, 0)), labels)
+        assertTrue(d.process(FloatArray(labels.size) { 1f }, 0).isEmpty())
+    }
+
+    @Test fun shortScoresArrayDoesNotCrash() {
+        val d = EventDetector(cats, labels)
+        assertTrue(d.process(FloatArray(2) { 1f }, 0).isEmpty())
+    }
+
+    @Test fun defaultCategoriesMatchFirestoreTypes() {
+        // Типы должны совпадать со списком в firestore.rules, иначе события будут отклонены.
+        val allowed = setOf("scream", "crying", "glass", "alarm", "gunshot", "impact")
+        assertEquals(allowed, DefaultCategories.all.map { it.id }.toSet())
+    }
+
     @Test fun csvNameWithComma() {
         assertEquals("Baby cry, infant cry",
             YamnetClassifier.parseDisplayName("20,/m/07qz6j3,\"Baby cry, infant cry\""))

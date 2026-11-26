@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Правит android/app/build.gradle(.kts) после `flutter create`:
-  - minSdk 23 (нужно flutter_webrtc и фоновому микрофону);
+  - minSdk не ниже 23 (нужно flutter_webrtc и фоновому микрофону);
   - зависимость TensorFlow Lite (нейросеть мониторинга звуков);
   - JUnit для теста EventDetectorTest.
 Повторный запуск безопасен. Шаблоны Flutter меняются от версии к версии, поэтому
@@ -30,17 +30,19 @@ def main(root: Path) -> int:
     notes = []
 
     # --- minSdk ---
-    if is_kts:
-        new, n = re.subn(r"minSdk(?:Version)?\s*=\s*flutter\.minSdkVersion", "minSdk = 23", out)
+    # flutter.minSdkVersion в Flutter 3.35+ уже 24 (>= нужных 23), и миграции Flutter
+    # возвращают это значение при сборке. Поэтому его не трогаем, а число ниже 23 поднимаем.
+    if re.search(r"minSdk(?:Version)?\s*=?\s*flutter\.minSdkVersion", out):
+        notes.append("minSdk = flutter.minSdkVersion (24+), не меняем")
     else:
-        new, n = re.subn(r"minSdk(?:Version)?\s*=?\s*flutter\.minSdkVersion", "minSdkVersion 23", out)
-    if n:
-        out = new
-        notes.append("minSdk -> 23")
-    elif re.search(r"minSdk(?:Version)?\s*=?\s*23\b", out):
-        notes.append("minSdk уже 23")
-    else:
-        notes.append("ВНИМАНИЕ: minSdk не найден, установите 23 вручную")
+        m = re.search(r"(minSdk(?:Version)?\s*=?\s*)(\d+)", out)
+        if m and int(m.group(2)) < 23:
+            out = out[: m.start(2)] + "23" + out[m.end(2):]
+            notes.append(f"minSdk {m.group(2)} -> 23")
+        elif m:
+            notes.append(f"minSdk уже {m.group(2)}")
+        else:
+            notes.append("ВНИМАНИЕ: minSdk не найден, установите не ниже 23 вручную")
 
     # --- зависимости ---
     if is_kts:
