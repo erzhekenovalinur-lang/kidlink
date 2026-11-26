@@ -1,0 +1,115 @@
+import {
+  Timestamp, collection, deleteDoc, doc, getDocs, limit, onSnapshot, orderBy,
+  query, serverTimestamp, setDoc, where, writeBatch, type DocumentReference, type Unsubscribe,
+} from 'firebase/firestore';
+import { db } from './firebase';
+
+export interface ChildLink { childUid: string; childName: string; pairingCode?: string }
+export interface DeviceState { ready: boolean; inSession: boolean; monitoring: boolean; lastSeen: Date | null }
+export interface EventRec {
+  id: string; childUid: string; type: string; label: string; confidence: number;
+  isTest: boolean; seen: boolean; createdAt: Date | null;
+}
+
+const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // как в Flutter-приложении
+
+export function generateCode(): string {
+  const bytes = new Uint8Array(8);
+  crypto.getRandomValues(bytes);
+  // 256 кратно 32, поэтому остаток от деления не даёт смещения.
+  return Array.from(bytes, (b) => ALPHABET[b % ALPHABET.length]).join('');
+}
+
+/** Новый код привязки на 15 минут. Нужен подтверждённый email (правила Firestore). */
+export async function createPairing(parentUid: string, childName: string): Promise<string> {
+  const code = generateCode();
+  await setDoc(doc(db, 'pairings', code), {
+    parentUid,
+    childName: childName.trim().slice(0, 40),
+    childUid: null,
+    expiresAt: Timestamp.fromDate(new Date(Date.now() + 15 * 60_000)),
+    createdAt: serverTimestamp(),
+  });
+  return code;
+}
+
+export function watchPairing(code: string, cb: (claimed: boolean) => void): Unsubscribe {
+  return onSnapshot(doc(db, 'pairings', code), (s) => cb(!!s.data()?.childUid));
+}
+
+export function watchLinks(parentUid: string, cb: (l: ChildLink[]) => void): Unsubscribe {
+  return onSnapshot(query(collection(db, 'links'), where('parentUid', '==', parentUid)), (s) =>
+    cb(s.docs.map((d) => ({ childUid: d.id, childName: String(d.data().childName ?? 'Ребёнок'), pairingCode: d.data().pairingCode }))),
+  );
+}
+
+export function watchDevice(childUid: string, cb: (d: DeviceState | null) => void): Unsubscribe {
+  return onSnapshot(doc(db, 'devices', childUid), (s) => {
+    const m = s.data();
+    cb(m ? {
+      ready: m.ready === true, inSession: m.inSession === true, monitoring: m.monitoring === true,
+      lastSeen: m.lastSeen instanceof Timestamp ? m.lastSeen.toDate() : null,
+    } : null);
+  });
+}
+
+function toEvent(d: { id: string; data(): Record<string, unknown> }): EventRec {
+  const m = d.data();
+  return {
+    id: d.id, childUid: String(m.childUid ?? ''), type: String(m.type ?? ''), label: String(m.label ?? ''),
+    confidence: Number(m.confidence ?? 0), isTest: m.isTest === true, seen: m.seen === true,
+    createdAt: m.createdAt instanceof Timestamp ? m.createdAt.toDate() : null,
+  };
+}
+
+/** Последние события. Нужен составной индекс (firestore.indexes.json). */
+export function watchEvents(parentUid: string, cb: (e: EventRec[], added: EventRec[]) => void, onError?: (e: Error) => void): Unsubscribe {
+  let first = true;
+  return onSnapshot(
+    query(collection(db, 'events'), where('parentUid', '==', parentUid), orderBy('createdAt', 'desc'), limit(100)),
+    (s) => {
+      const all = s.docs.map(toEvent);
+      const added = first ? [] : s.docChanges().filter((c) => c.type === 'added' && !c.doc.metadata.hasPendingWrites).map((c) => toEvent(c.doc));
+      first = false;
+      cb(all, added);
+    },
+    onError,
+  );
+}
+
+export async function markSeen(ids: string[]): Promise<void> {
+  for (let i = 0; i < ids.length; i += 400) {
+    const b = writeBatch(db);
+    ids.slice(i, i + 400).forEach((id) => b.update(doc(db, 'events', id), { seen: true }));
+    await b.commit();
+  }
+}
+
+export async function unlinkChild(childUid: string): Promise<void> {
+  await deleteDoc(doc(db, 'devices', childUid)).catch(() => undefined); // сначала devices, пока есть связь
+  await deleteDoc(doc(db, 'links', childUid));
+}
+
+async function deleteAll(refs: { ref: DocumentReference }[]): Promise<void> {
+  for (let i = 0; i < refs.length; i += 400) {
+    const b = writeBatch(db);
+    refs.slice(i, i + 400).forEach((r) => b.delete(r.ref));
+    await b.commit();
+  }
+}
+
+/** Удаляет данные родителя перед удалением аккаунта (как в приложении). */
+export async function deleteParentData(uid: string): Promise<void> {
+  const sessions = await getDocs(query(collection(db, 'sessions'), where('parentUid', '==', uid)));
+  for (const s of sessions.docs) {
+    for (const sub of ['childCandidates', 'parentCandidates']) {
+      await deleteAll(await getDocs(collection(db, 'sessions', s.id, sub)).then((x) => x.docs));
+    }
+  }
+  await deleteAll(sessions.docs);
+  await deleteAll((await getDocs(query(collection(db, 'events'), where('parentUid', '==', uid)))).docs);
+  await deleteAll((await getDocs(query(collection(db, 'pairings'), where('parentUid', '==', uid)))).docs);
+  const links = await getDocs(query(collection(db, 'links'), where('parentUid', '==', uid)));
+  for (const l of links.docs) await deleteDoc(doc(db, 'devices', l.id)).catch(() => undefined);
+  await deleteAll(links.docs);
+}

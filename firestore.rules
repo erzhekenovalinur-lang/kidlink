@@ -1,0 +1,174 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ---------- вспомогательные функции ----------
+    function signedIn() { return request.auth != null; }
+    function isAnon() { return request.auth.token.firebase.sign_in_provider == 'anonymous'; }
+    // Родитель: аккаунт с email, адрес подтверждён.
+    function verifiedParent() {
+      return signedIn() && !isAnon() && request.auth.token.email_verified == true;
+    }
+    function linkOf(childUid) { return get(/databases/$(database)/documents/links/$(childUid)).data; }
+    function linkExists(childUid) { return exists(/databases/$(database)/documents/links/$(childUid)); }
+    function sess(sid) { return get(/databases/$(database)/documents/sessions/$(sid)).data; }
+    function pairingAfter(code) { return getAfter(/databases/$(database)/documents/pairings/$(code)).data; }
+    function linkAfter(childUid) { return getAfter(/databases/$(database)/documents/links/$(childUid)).data; }
+
+    // Минимальная пауза между запросами сеанса к одному ребёнку.
+    function requestCooldownOk(prev) {
+      return prev == null || request.time > prev + duration.value(30, 's');
+    }
+
+    // ---------- одноразовые коды привязки ----------
+    // Список читать нельзя. Читать по точному коду могут: любой детский (анонимный)
+    // аккаунт (чтобы ввести код) и сам родитель-владелец.
+    match /pairings/{code} {
+      allow get: if signedIn() && (isAnon() || resource.data.parentUid == request.auth.uid);
+      allow list: if false;
+      allow create: if verifiedParent()
+        && request.resource.data.parentUid == request.auth.uid
+        && request.resource.data.childUid == null
+        && request.resource.data.childName is string
+        && request.resource.data.childName.size() > 0
+        && request.resource.data.childName.size() <= 40
+        && request.resource.data.expiresAt is timestamp
+        && request.resource.data.expiresAt <= request.time + duration.value(60, 'm');
+      // Занять код может только анонимный (детский) аккаунт, один раз, до истечения срока.
+      allow update: if signedIn() && isAnon()
+        && resource.data.childUid == null
+        && request.resource.data.childUid == request.auth.uid
+        && request.time < resource.data.expiresAt
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['childUid']);
+      allow delete: if signedIn() && resource.data.parentUid == request.auth.uid;
+    }
+
+    // ---------- связь родитель-ребёнок ----------
+    // Создаётся ребёнком в одном батче с занятием кода.
+    match /links/{childUid} {
+      allow read: if signedIn()
+        && (request.auth.uid == childUid || resource.data.parentUid == request.auth.uid);
+
+      allow create, update: if signedIn() && isAnon() && request.auth.uid == childUid
+        && pairingAfter(request.resource.data.pairingCode).childUid == request.auth.uid
+        && pairingAfter(request.resource.data.pairingCode).parentUid == request.resource.data.parentUid;
+
+      // Родитель может менять только отметку времени последнего запроса (ограничение частоты).
+      allow update: if verifiedParent() && resource.data.parentUid == request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastRequestAt'])
+        && request.resource.data.lastRequestAt == request.time
+        && requestCooldownOk(resource.data.get('lastRequestAt', null));
+
+      allow delete: if signedIn()
+        && (request.auth.uid == childUid || resource.data.parentUid == request.auth.uid);
+    }
+
+    // ---------- состояние устройства ребёнка ----------
+    match /devices/{childUid} {
+      allow create, update: if signedIn() && request.auth.uid == childUid
+        && request.resource.data.keys().hasOnly(['ready', 'inSession', 'monitoring', 'lastSeen'])
+        && request.resource.data.get('ready', false) is bool
+        && request.resource.data.get('inSession', false) is bool
+        && request.resource.data.get('monitoring', false) is bool;
+      allow read: if signedIn()
+        && (request.auth.uid == childUid
+            || (linkExists(childUid) && linkOf(childUid).parentUid == request.auth.uid));
+      // Ребёнок удаляет свои данные; родитель - данные привязанного ребёнка
+      // (нужно при удалении аккаунта родителя, пока связь ещё существует).
+      allow delete: if signedIn()
+        && (request.auth.uid == childUid
+            || (linkExists(childUid) && linkOf(childUid).parentUid == request.auth.uid));
+    }
+
+    // ---------- события распознавания звуков ----------
+    // Только метаданные: тип, уверенность, время. Аудио здесь не хранится.
+    match /events/{eventId} {
+      allow create: if signedIn() && isAnon()
+        && request.resource.data.keys().hasOnly(
+             ['parentUid', 'childUid', 'type', 'label', 'confidence', 'createdAt',
+              'modelVersion', 'isTest', 'seen', 'expireAt'])
+        && request.resource.data.childUid == request.auth.uid
+        && linkExists(request.auth.uid)
+        && linkOf(request.auth.uid).parentUid == request.resource.data.parentUid
+        && request.resource.data.type in
+             ['scream', 'crying', 'glass', 'alarm', 'gunshot', 'impact', 'test']
+        && request.resource.data.label is string
+        && request.resource.data.label.size() <= 80
+        && request.resource.data.confidence is number
+        && request.resource.data.confidence >= 0
+        && request.resource.data.confidence <= 1
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.modelVersion is string
+        && request.resource.data.modelVersion.size() <= 40
+        && request.resource.data.isTest is bool
+        // Тестовое событие обязано иметь тип test, настоящее - не может его иметь.
+        && ((request.resource.data.isTest == true) == (request.resource.data.type == 'test'))
+        && request.resource.data.seen == false
+        && request.resource.data.expireAt is timestamp;
+
+      allow read: if signedIn()
+        && (resource.data.parentUid == request.auth.uid || resource.data.childUid == request.auth.uid);
+
+      // Родитель может только отмечать «просмотрено».
+      allow update: if signedIn() && resource.data.parentUid == request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['seen']);
+
+      allow delete: if signedIn()
+        && (resource.data.parentUid == request.auth.uid || resource.data.childUid == request.auth.uid);
+    }
+
+    // ---------- аудиосеансы и signaling (режим «живое прослушивание») ----------
+    match /sessions/{sid} {
+      allow read: if signedIn()
+        && (resource.data.parentUid == request.auth.uid || resource.data.childUid == request.auth.uid);
+
+      // Запрос может создать только подтверждённый родитель, привязанный именно к этому
+      // ребёнку, и только вместе с обновлением links/{childUid}.lastRequestAt
+      // (так работает ограничение частоты: не чаще раза в 30 секунд).
+      allow create: if verifiedParent()
+        && request.resource.data.parentUid == request.auth.uid
+        && request.resource.data.status == 'requested'
+        && linkExists(request.resource.data.childUid)
+        && linkOf(request.resource.data.childUid).parentUid == request.auth.uid
+        && linkAfter(request.resource.data.childUid).lastRequestAt == request.time;
+
+      allow update: if signedIn()
+        && resource.data.status in ['requested', 'accepted', 'active']
+        && (
+          (resource.data.childUid == request.auth.uid
+            && request.resource.data.status in ['accepted', 'active', 'ended', 'declined']
+            && request.resource.data.diff(resource.data).affectedKeys()
+                 .hasOnly(['status', 'offer', 'endedAt', 'endReason']))
+          ||
+          (resource.data.parentUid == request.auth.uid
+            && request.resource.data.status in [resource.data.status, 'ended']
+            && request.resource.data.diff(resource.data).affectedKeys()
+                 .hasOnly(['status', 'answer', 'endedAt', 'endReason']))
+        );
+
+      // После завершения участники могут только удалить технические данные соединения.
+      allow update: if signedIn()
+        && resource.data.status in ['ended', 'declined']
+        && (resource.data.childUid == request.auth.uid || resource.data.parentUid == request.auth.uid)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['offer', 'answer'])
+        && !('offer' in request.resource.data)
+        && !('answer' in request.resource.data);
+
+      allow delete: if signedIn() && resource.data.parentUid == request.auth.uid;
+
+      match /childCandidates/{cid} {
+        allow read, delete: if signedIn()
+          && (sess(sid).childUid == request.auth.uid || sess(sid).parentUid == request.auth.uid);
+        allow create: if signedIn() && sess(sid).childUid == request.auth.uid
+          && sess(sid).status in ['requested', 'accepted', 'active'];
+      }
+
+      match /parentCandidates/{cid} {
+        allow read, delete: if signedIn()
+          && (sess(sid).childUid == request.auth.uid || sess(sid).parentUid == request.auth.uid);
+        allow create: if signedIn() && sess(sid).parentUid == request.auth.uid
+          && sess(sid).status in ['requested', 'accepted', 'active'];
+      }
+    }
+  }
+}

@@ -1,0 +1,25 @@
+:root { --fg:#1b1f23; --bg:#fff; --muted:#5b6670; --brand:#2457c5; --danger:#b3261e; --ok:#1b7f3b; --line:#d9dee3; --card:#f6f8fa; }
+@media (prefers-color-scheme: dark) { :root { --fg:#e8ecf0; --bg:#101418; --muted:#9aa6b2; --brand:#7aa2ff; --line:#2a323a; --card:#171d23; } }
+* { box-sizing: border-box; }
+body { margin:0; font:18px/1.5 system-ui, sans-serif; color:var(--fg); background:var(--bg); }
+.wrap { max-width:860px; margin:0 auto; padding:24px 16px 64px; }
+.bar { display:flex; gap:24px; align-items:center; padding:12px 16px; border-bottom:1px solid var(--line); flex-wrap:wrap; }
+.bar nav { display:flex; gap:16px; flex-wrap:wrap; }
+a { color:var(--brand); }
+button, .btn { font:inherit; min-height:48px; padding:0 20px; border:0; border-radius:12px; background:var(--brand); color:#fff; cursor:pointer; text-decoration:none; display:inline-flex; align-items:center; }
+button.ghost { background:transparent; color:var(--brand); border:2px solid var(--brand); }
+button.danger { background:var(--danger); }
+button:disabled { opacity:.5; cursor:not-allowed; }
+:focus-visible { outline:3px solid var(--brand); outline-offset:2px; }
+input { font:inherit; min-height:48px; padding:0 12px; border:2px solid var(--line); border-radius:12px; background:var(--bg); color:var(--fg); width:100%; }
+label { display:block; margin:12px 0 4px; font-weight:600; }
+.card { background:var(--card); border:1px solid var(--line); border-radius:16px; padding:16px 20px; margin:12px 0; }
+.row { display:flex; gap:12px; flex-wrap:wrap; align-items:center; margin:12px 0; }
+.muted { color:var(--muted); font-size:15px; }
+.err { color:var(--danger); }
+.badge { display:inline-block; padding:2px 10px; border-radius:99px; font-size:14px; border:1px solid var(--line); }
+.badge.test { border-color:var(--muted); color:var(--muted); }
+.code { font:700 40px/1.2 ui-monospace, monospace; letter-spacing:.15em; }
+ul.events { list-style:none; padding:0; }
+ul.events li { border-bottom:1px solid var(--line); padding:12px 0; }
+ul.events li.unseen { font-weight:700; }
