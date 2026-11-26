@@ -34,15 +34,19 @@
 
         <!-- Foreground-сервис с типом microphone: держит процесс живым и
              показывает постоянное уведомление, пока приложение готово к сеансу. -->
+        <!-- stopWithTask="true": смахнули приложение из недавних - сервис останавливается
+             (по умолчанию foreground-сервис продолжал бы работать). -->
         <service
             android:name=".MicService"
             android:exported="false"
+            android:stopWithTask="true"
             android:foregroundServiceType="microphone"/>
 
         <!-- Мониторинг звуков: микрофон реально используется, пока виден этот сервис. -->
         <service
             android:name=".SoundMonitorService"
             android:exported="false"
+            android:stopWithTask="true"
             android:foregroundServiceType="microphone"/>
 
         <meta-data
