@@ -9,6 +9,7 @@ import '../services/repo.dart';
 import '../services/sound_monitor.dart';
 import 'child_pair_screen.dart';
 import 'child_signals.dart';
+import 'monitor_widgets.dart';
 import 'permissions_screen.dart';
 import 'settings_screen.dart';
 
@@ -29,6 +30,7 @@ class _ChildDashboardState extends State<ChildDashboard> {
   void initState() {
     super.initState();
     m.syncState();
+    m.loadConfig();
     // Родитель отвязал устройство: выключаем оба режима.
     _linkSub = _link.listen((l) {
       if (l == null) {
@@ -132,6 +134,10 @@ class _ChildDashboardState extends State<ChildDashboard> {
             subtitle: 'Микрофон не используется.',
             color: Colors.blueGrey,
           ),
+        if (m.running) ...[
+          const SizedBox(height: 14),
+          LiveLevelMeter(level: m.level, startedAt: m.startedAt, top: m.top.isEmpty ? null : m.top.first),
+        ],
         const SizedBox(height: 16),
         if (m.running)
           BigButton(label: 'Выключить мониторинг', icon: Icons.stop_rounded, danger: true, onPressed: m.stop)
@@ -329,6 +335,8 @@ class _ChildDashboardState extends State<ChildDashboard> {
         const ChildSignalsCard(),
         const SizedBox(height: 16),
         _monitorSection(context),
+        const SizedBox(height: 16),
+        const MonitorSettingsCard(),
         const SizedBox(height: 16),
         _liveSection(context),
         const SizedBox(height: 16),

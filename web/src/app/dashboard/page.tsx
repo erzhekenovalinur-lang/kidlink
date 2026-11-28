@@ -6,7 +6,7 @@ import EventItem from '@/components/EventItem';
 import Icon from '@/components/Icon';
 import Shell from '@/components/Shell';
 import { useAuth } from '@/lib/auth';
-import { eventTitle } from '@/lib/eventTypes';
+import { SOUND_TYPES, eventTitle } from '@/lib/eventTypes';
 import {
   markSeen, unlinkChild, watchDevice, watchEvents, watchLinks,
   type ChildLink, type DeviceState, type EventRec,
@@ -18,10 +18,33 @@ function status(d: DeviceState | null): Status {
   // Телефон отмечается раз в минуту; запас на задержки сети.
   const fresh = !!d?.lastSeen && Date.now() - d.lastSeen.getTime() < 150_000;
   if (d && fresh && d.inSession) return { text: 'Идёт сеанс прослушивания', tone: 'warn', live: true, hint: 'Ребёнок принял запрос на живой звук.' };
-  if (d && fresh && d.monitoring) return { text: 'Мониторинг включён', tone: 'ok', live: true, hint: 'Нейросеть слушает на телефоне. Вы получите событие, если услышит опасный звук.' };
+  if (d && fresh && d.monitoring) return { text: 'Мониторинг включён', tone: 'ok', live: true, hint: d.monitoringSince
+    ? `Работает с ${d.monitoringSince.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}, уже ${span(Date.now() - d.monitoringSince.getTime())}. ${monitorDetails(d)}`
+    : 'Нейросеть слушает на телефоне. Вы получите событие, если услышит опасный звук.' };
   if (d && fresh && d.ready) return { text: 'Готов к живому звуку', tone: 'brand', live: false, hint: 'Мониторинг выключен, но можно отправить запрос на живой звук.' };
   if (d?.lastSeen) return { text: 'Ничего не включено', tone: 'muted', live: false, hint: `Был на связи ${d.lastSeen.toLocaleString('ru-RU', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })}.` };
   return { text: 'Ещё не выходил на связь', tone: 'muted', live: false, hint: 'Откройте KidLink на телефоне ребёнка и включите мониторинг.' };
+}
+
+/** «2 ч 10 мин», «15 мин», «меньше минуты». */
+function span(ms: number): string {
+  const min = Math.floor(ms / 60_000);
+  if (min < 1) return 'меньше минуты';
+  const h = Math.floor(min / 60), m = min % 60;
+  return h === 0 ? `${m} мин` : m === 0 ? `${h} ч` : `${h} ч ${m} мин`;
+}
+
+/** Настройки, которые ребёнок выбрал на своём телефоне (родитель только видит). */
+function monitorDetails(d: DeviceState): string {
+  const sens: Record<string, string> = { low: 'низкая', normal: 'обычная', high: 'высокая' };
+  const parts: string[] = [];
+  if (d.sensitivity && sens[d.sensitivity]) parts.push(`Чувствительность ${sens[d.sensitivity]}`);
+  if (d.categories) {
+    parts.push(`отслеживает: ${d.categories.length >= SOUND_TYPES.length ? 'все звуки'
+      : d.categories.length === 0 ? 'ничего' : d.categories.map((c) => eventTitle(c).toLowerCase()).join(', ')}`);
+  }
+  const t = parts.join(' · ');
+  return t ? `${t[0].toUpperCase()}${t.slice(1)}.` : '';
 }
 
 function greeting(): string {

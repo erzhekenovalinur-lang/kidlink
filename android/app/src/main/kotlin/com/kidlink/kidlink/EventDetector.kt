@@ -24,6 +24,21 @@ data class DetectedEvent(
 )
 
 object DefaultCategories {
+    /**
+     * Категории с учётом настроек ребёнка: выключенные убираются, порог сдвигается.
+     * Высокая чувствительность: порог ×0,8 (чаще срабатывает, больше ложных).
+     * Низкая: ×1,25 (реже, только уверенные). Порог всегда в [0,05; 0,95].
+     */
+    fun configured(cfg: MonitorConfig): List<EventCategory> {
+        val k = when (cfg.sensitivity) {
+            MonitorConfig.HIGH -> 0.8f
+            MonitorConfig.LOW -> 1.25f
+            else -> 1f
+        }
+        return all.filter { it.id in cfg.enabled }
+            .map { it.copy(threshold = (it.threshold * k).coerceIn(0.05f, 0.95f)) }
+    }
+
     val all: List<EventCategory> = listOf(
         EventCategory("scream",
             listOf("Screaming", "Shout", "Yell", "Children shouting"),
@@ -51,9 +66,10 @@ object DefaultCategories {
  * Подтверждение в нескольких окнах и пауза не дают сыпать уведомлениями.
  */
 class EventDetector(
-    private val categories: List<EventCategory>,
+    categories: List<EventCategory>,
     private val labels: List<String>
 ) {
+    private var categories: List<EventCategory> = categories
     private class Hit(val score: Float, val classIndex: Int)
 
     private val indices = HashMap<String, IntArray>()
@@ -61,11 +77,33 @@ class EventDetector(
     private val lastFiredAt = HashMap<String, Long>()
 
     /** Имена классов, которых нет в списке модели: такая часть категории не работает. */
-    val unmatched: List<String>
+    var unmatched: List<String> = emptyList()
+        private set
+
+    private val byName = HashMap<String, Int>().also { m -> labels.forEachIndexed { i, n -> m[n] = i } }
 
     init {
-        val byName = HashMap<String, Int>()
-        labels.forEachIndexed { i, n -> byName[n] = i }
+        index()
+    }
+
+    /**
+     * Новые настройки на ходу. Паузы между событиями сохраняются (смена чувствительности
+     * не должна прислать повтор), история окон сбрасывается для изменённых категорий.
+     */
+    fun reconfigure(newCategories: List<EventCategory>) {
+        val old = categories.associateBy { it.id }
+        categories = newCategories
+        for (c in newCategories) if (old[c.id] != c) history.remove(c.id)
+        val ids = newCategories.map { it.id }.toSet()
+        history.keys.retainAll(ids)
+        index()
+    }
+
+    /** Какие категории сейчас отслеживаются. */
+    val activeIds: List<String> get() = categories.map { it.id }
+
+    private fun index() {
+        indices.clear()
         val missing = ArrayList<String>()
         for (c in categories) {
             val found = ArrayList<Int>()

@@ -20,7 +20,19 @@ class Presence {
   bool ready = false;
   bool inSession = false;
   bool monitoring = false;
+  /// Когда включили мониторинг и с какими настройками: родитель видит «работает с 14:05».
+  DateTime? monitoringSince;
+  String? sensitivity;
+  List<String>? categories;
   Timer? _timer;
+
+  /// Сведения о мониторинге для родителя. since == null - мониторинг выключен.
+  void setMonitorInfo({DateTime? since, String? sensitivity, List<String>? categories}) {
+    monitoringSince = since;
+    if (sensitivity != null) this.sensitivity = sensitivity;
+    if (categories != null) this.categories = categories;
+    _tick();
+  }
 
   void update({bool? ready, bool? inSession, bool? monitoring}) {
     if (ready != null) this.ready = ready;
@@ -41,6 +53,7 @@ class Presence {
     ready = false;
     inSession = false;
     monitoring = false;
+    monitoringSince = null;
     _timer?.cancel();
     _timer = null;
     await _tick();
@@ -59,6 +72,9 @@ class Presence {
         'inSession': inSession,
         'monitoring': monitoring,
         'lastSeen': FieldValue.serverTimestamp(),
+        'monitoringSince': monitoringSince == null ? null : Timestamp.fromDate(monitoringSince!),
+        if (sensitivity != null) 'sensitivity': sensitivity,
+        if (categories != null) 'categories': categories,
         if (bat != null) 'battery': bat.level,
         if (bat != null) 'charging': bat.charging,
       }, SetOptions(merge: true)).timeout(const Duration(seconds: 8));

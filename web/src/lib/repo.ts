@@ -9,6 +9,8 @@ export interface DeviceState {
   ready: boolean; inSession: boolean; monitoring: boolean; lastSeen: Date | null;
   /** Заряд телефона ребёнка 0..100 на момент lastSeen (если телефон его сообщил). */
   battery: number | null; charging: boolean;
+  /** Когда включили мониторинг и с какими настройками (выбирает ребёнок на своём телефоне). */
+  monitoringSince: Date | null; sensitivity: string | null; categories: string[] | null;
 }
 export interface SessionRec { id: string; childUid: string; status: string; createdAt: Date | null; acceptedAt: Date | null }
 export interface EventRec {
@@ -55,6 +57,9 @@ export function watchDevice(childUid: string, cb: (d: DeviceState | null) => voi
       ready: m.ready === true, inSession: m.inSession === true, monitoring: m.monitoring === true,
       lastSeen: m.lastSeen instanceof Timestamp ? m.lastSeen.toDate() : null,
       battery: typeof m.battery === 'number' ? m.battery : null, charging: m.charging === true,
+      monitoringSince: m.monitoringSince instanceof Timestamp ? m.monitoringSince.toDate() : null,
+      sensitivity: typeof m.sensitivity === 'string' ? m.sensitivity : null,
+      categories: Array.isArray(m.categories) ? m.categories.map(String) : null,
     } : null);
   });
 }

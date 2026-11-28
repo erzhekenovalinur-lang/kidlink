@@ -190,6 +190,17 @@ describe('сигналы ребёнка и заряд батареи', () => {
     await assertFails(setDoc(doc(child(CHILD_B), 'devices', CHILD_A), { battery: 50 }, { merge: true }));
   });
 
+  test('настройки мониторинга: время включения, чувствительность, категории', async () => {
+    const dev = doc(child(CHILD_A), 'devices', CHILD_A);
+    await assertSucceeds(setDoc(dev, { monitoringSince: Timestamp.now(), sensitivity: 'high', categories: ['scream', 'glass'] }, { merge: true }));
+    await assertSucceeds(setDoc(dev, { monitoringSince: null, categories: [] }, { merge: true }));
+    await assertFails(setDoc(dev, { sensitivity: 'max' }, { merge: true }));
+    await assertFails(setDoc(dev, { categories: ['scream', 'speech'] }, { merge: true }));
+    await assertFails(setDoc(dev, { categories: 'scream' }, { merge: true }));
+    await assertFails(setDoc(dev, { monitoringSince: 'вчера' }, { merge: true }));
+    await assertFails(setDoc(doc(parent(PARENT_A), 'devices', CHILD_A), { sensitivity: 'low' }, { merge: true }));
+  });
+
   test('родитель читает заряд, чужой родитель нет', async () => {
     await seed((db) => setDoc(doc(db, 'devices', CHILD_A), { battery: 40 }, { merge: true }));
     await assertSucceeds(getDoc(doc(parent(PARENT_A), 'devices', CHILD_A)));

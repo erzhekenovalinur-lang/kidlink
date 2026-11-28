@@ -133,4 +133,45 @@ class EventDetectorTest {
             YamnetClassifier.parseDisplayName("20,/m/07qz6j3,\"Baby cry, infant cry\""))
         assertEquals("Speech", YamnetClassifier.parseDisplayName("0,/m/09x0r,Speech"))
     }
+
+    // ---------- настройки ребёнка ----------
+
+    @Test fun highSensitivityLowersThresholdLowRaisesIt() {
+        val normal = DefaultCategories.configured(MonitorConfig()).associateBy { it.id }
+        val high = DefaultCategories.configured(MonitorConfig(MonitorConfig.HIGH)).associateBy { it.id }
+        val low = DefaultCategories.configured(MonitorConfig(MonitorConfig.LOW)).associateBy { it.id }
+        for (id in MonitorConfig.ALL) {
+            assertTrue(high.getValue(id).threshold < normal.getValue(id).threshold)
+            assertTrue(low.getValue(id).threshold > normal.getValue(id).threshold)
+            assertTrue(low.getValue(id).threshold <= 0.95f)
+        }
+    }
+
+    @Test fun disabledCategoriesAreRemoved() {
+        val c = DefaultCategories.configured(MonitorConfig(enabled = setOf("glass", "scream")))
+        assertEquals(setOf("glass", "scream"), c.map { it.id }.toSet())
+        assertTrue(DefaultCategories.configured(MonitorConfig(enabled = emptySet())).isEmpty())
+    }
+
+    @Test fun reconfigureStopsDisabledCategory() {
+        val d = EventDetector(cats, labels)
+        d.reconfigure(cats.filter { it.id != "glass" })
+        assertTrue(d.process(scores("Shatter" to 0.9f), 0).isEmpty())
+        assertEquals(listOf("scream"), d.activeIds)
+    }
+
+    @Test fun reconfigureKeepsCooldown() {
+        val d = EventDetector(cats, labels)
+        assertEquals(1, d.process(scores("Shatter" to 0.9f), 0).size)
+        d.reconfigure(cats.map { if (it.id == "glass") it.copy(threshold = 0.3f) else it })
+        assertTrue(d.process(scores("Shatter" to 0.9f), 1_000).isEmpty())
+        assertEquals(1, d.process(scores("Shatter" to 0.9f), 6_000).size)
+    }
+
+    @Test fun reconfigureWithLowerThresholdCatchesQuieterSound() {
+        val d = EventDetector(cats, labels)
+        assertTrue(d.process(scores("Shatter" to 0.35f), 0).isEmpty())
+        d.reconfigure(cats.map { if (it.id == "glass") it.copy(threshold = 0.3f) else it })
+        assertEquals(1, d.process(scores("Shatter" to 0.35f), 500).size)
+    }
 }

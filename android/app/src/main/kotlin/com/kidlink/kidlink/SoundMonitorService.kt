@@ -18,7 +18,9 @@ import android.os.Build
 import android.os.IBinder
 import android.os.SystemClock
 import kotlin.math.abs
+import kotlin.math.log10
 import kotlin.math.max
+import kotlin.math.sqrt
 
 /**
  * Мониторинг звуков. Микрофон и нейросеть работают только пока виден сервис с
@@ -38,8 +40,14 @@ class SoundMonitorService : Service() {
             private set
         @Volatile private var info: Map<String, Any?> = emptyMap()
         @Volatile private var startingAt = 0L
+        /** Когда мониторинг включили (время телефона, мс). 0 - не работает. */
+        @Volatile private var startedAtMs = 0L
 
-        fun status(): Map<String, Any?> = HashMap(info).apply { put("running", running) }
+        fun status(): Map<String, Any?> = HashMap(info).apply {
+            put("running", running)
+            if (running && startedAtMs > 0) put("startedAt", startedAtMs)
+            put("config", MonitorConfig.current.toMap())
+        }
 
         /** Вызывается из Activity по нажатию пользователя. Проверки и загрузка модели здесь. */
         fun start(activity: Activity): Map<String, Any?> {
@@ -67,6 +75,7 @@ class SoundMonitorService : Service() {
             }
 
             val clf = YamnetClassifier.load(activity) // бросает MonitorException
+            MonitorConfig.load(activity)
             val detector = EventDetector(DefaultCategories.all, clf.labels)
             MonitorBus.classifier = clf
             startingAt = SystemClock.elapsedRealtime()
@@ -125,9 +134,13 @@ class SoundMonitorService : Service() {
         )
         val b = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, CHANNEL)
         else Notification.Builder(this)
+        // Таймер в уведомлении: сколько уже работает микрофон (видно ребёнку в шторке).
         return b.setSmallIcon(R.drawable.ic_stat_mic)
             .setContentTitle("KidLink: микрофон ВКЛЮЧЁН")
             .setContentText("Звуки анализируются на телефоне. Запись не ведётся.")
+            .setWhen(if (startedAtMs > 0) startedAtMs else System.currentTimeMillis())
+            .setShowWhen(true)
+            .setUsesChronometer(true)
             .setOngoing(true)
             .setContentIntent(open)
             .addAction(android.R.drawable.ic_media_pause, "Выключить", stop)
@@ -143,6 +156,7 @@ class SoundMonitorService : Service() {
 
         // Android требует вызвать startForeground в течение 5 секунд после старта сервиса,
         // поэтому сначала уведомление, а уже потом остальные проверки.
+        startedAtMs = System.currentTimeMillis()
         try {
             val n = buildNotification()
             if (Build.VERSION.SDK_INT >= 30) {
@@ -168,9 +182,10 @@ class SoundMonitorService : Service() {
         }
         record = rec
         running = true
-        MonitorBus.emit(mapOf("kind" to "state", "running" to true))
+        MonitorBus.emit(mapOf("kind" to "state", "running" to true, "startedAt" to startedAtMs))
 
-        val detector = EventDetector(DefaultCategories.all, clf.labels)
+        val cfg = MonitorConfig.load(this)
+        val detector = EventDetector(DefaultCategories.configured(cfg), clf.labels)
         worker = Thread({ loop(rec, clf, detector) }, "kidlink-sound-monitor").also { it.start() }
         return START_NOT_STICKY
     }
@@ -217,6 +232,7 @@ class SoundMonitorService : Service() {
         var silenceReported = false
         var zeroReads = 0
         var failReason: String? = null
+        var cfgVersion = MonitorConfig.version
 
         try {
             while (!stopRequested) {
@@ -238,12 +254,27 @@ class SoundMonitorService : Service() {
                 // Сдвигаем окно и дописываем новый кусок.
                 System.arraycopy(window, HOP, window, 0, window.size - HOP)
                 var peak = 0
+                var sumSq = 0.0
                 for (i in 0 until HOP) {
                     val v = chunk[i].toInt()
-                    window[window.size - HOP + i] = v / 32768f
+                    val f = v / 32768f
+                    window[window.size - HOP + i] = f
+                    sumSq += f * f
                     if (abs(v) > peak) peak = abs(v)
                 }
                 filled = minOf(filled + HOP, window.size)
+
+                // Уровень громкости (дБ относительно максимума микрофона) для индикатора на
+                // экране ребёнка. Это одно число, а не звук; родителю оно не отправляется.
+                val rms = sqrt(sumSq / HOP)
+                val db = if (rms > 1e-6) (20 * log10(rms)).coerceIn(-90.0, 0.0) else -90.0
+                MonitorBus.emit(mapOf("kind" to "level", "db" to db))
+
+                // Ребёнок поменял настройки: перенастраиваем детектор, не останавливая микрофон.
+                if (cfgVersion != MonitorConfig.version) {
+                    cfgVersion = MonitorConfig.version
+                    detector.reconfigure(DefaultCategories.configured(MonitorConfig.current))
+                }
 
                 // Если микрофон долго отдаёт тишину, скорее всего его заняло другое приложение.
                 if (peak == 0) {
@@ -314,6 +345,7 @@ class SoundMonitorService : Service() {
     private fun finish(reason: String) {
         stopWorker()
         running = false
+        startedAtMs = 0L
         MonitorBus.emit(mapOf("kind" to "state", "running" to false, "reason" to reason))
         stopForegroundCompat()
         stopSelf()
@@ -340,6 +372,7 @@ class SoundMonitorService : Service() {
         if (running || worker != null) {
             stopWorker()
             running = false
+            startedAtMs = 0L
             MonitorBus.emit(mapOf("kind" to "state", "running" to false,
                 "reason" to "Мониторинг остановлен системой."))
         }

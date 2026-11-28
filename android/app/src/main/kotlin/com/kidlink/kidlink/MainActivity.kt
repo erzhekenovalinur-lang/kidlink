@@ -31,6 +31,12 @@ class MainActivity : FlutterActivity() {
                     result.success(null)
                 }
                 "status" -> result.success(SoundMonitorService.status())
+                "getConfig" -> result.success(MonitorConfig.load(this).toMap())
+                "setConfig" -> {
+                    val s = call.argument<String>("sensitivity") ?: MonitorConfig.NORMAL
+                    val e = call.argument<List<String>>("enabled") ?: MonitorConfig.ALL.toList()
+                    result.success(MonitorConfig.save(this, MonitorConfig(s, e.toSet())).toMap())
+                }
                 else -> result.notImplemented()
             }
         }

@@ -2,6 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 
 import '../core/event_tile.dart';
+import '../core/event_types.dart';
 import '../core/theme.dart';
 import '../core/ui.dart';
 import '../services/repo.dart';
@@ -253,9 +254,14 @@ class _ChildCardState extends State<_ChildCard> {
                             : isReady
                                 ? ('Телефон готов к сеансу', Tone.brand, false)
                                 : ('Ничего не включено', Tone.muted, false);
-                    final hint = seen != null
-                        ? 'Был на связи ${fmtDateTime(seen)}'
-                        : 'Нет данных об устройстве';
+                    final sinceTs = m?['monitoringSince'];
+                    final since = sinceTs is Timestamp ? sinceTs.toDate() : null;
+                    final hint = monitoring && since != null
+                        ? 'Работает с ${fmtTime(since)}, уже ${_span(DateTime.now().difference(since))}'
+                        : seen != null
+                            ? 'Был на связи ${fmtDateTime(seen)}'
+                            : 'Нет данных об устройстве';
+                    final details = monitoring ? _monitorDetails(m!) : null;
                     final bat = m?['battery'];
                     final charging = m?['charging'] == true;
                     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -265,6 +271,11 @@ class _ChildCardState extends State<_ChildCard> {
                       ]),
                       const SizedBox(height: 8),
                       Text(hint, style: TextStyle(fontSize: 13, color: p.muted)),
+                      if (details != null)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 2),
+                          child: Text(details, style: TextStyle(fontSize: 13, color: p.muted)),
+                        ),
                     ]);
                   },
                 ),
@@ -345,4 +356,32 @@ class _HelpAlert extends StatelessWidget {
       ),
     );
   }
+}
+
+/// «2 ч 10 мин», «15 мин», «меньше минуты».
+String _span(Duration d) {
+  if (d.inMinutes < 1) return 'меньше минуты';
+  final h = d.inHours, m = d.inMinutes % 60;
+  if (h == 0) return '$m мин';
+  return m == 0 ? '$h ч' : '$h ч $m мин';
+}
+
+/// Настройки, которые ребёнок выбрал на своём телефоне (родитель только видит).
+String? _monitorDetails(Map<String, dynamic> m) {
+  const sens = {'low': 'низкая', 'normal': 'обычная', 'high': 'высокая'};
+  final s = sens[m['sensitivity']];
+  final cats = m['categories'];
+  String? what;
+  if (cats is List) {
+    final ids = cats.map((e) => e.toString()).toList();
+    what = ids.length >= soundTypes.length
+        ? 'все звуки'
+        : ids.isEmpty
+            ? 'ничего'
+            : ids.map((id) => kindOf(id).title.toLowerCase()).join(', ');
+  }
+  final parts = [if (s != null) 'чувствительность $s', if (what != null) 'отслеживает: $what'];
+  if (parts.isEmpty) return null;
+  final t = parts.join(' · ');
+  return t[0].toUpperCase() + t.substring(1);
 }

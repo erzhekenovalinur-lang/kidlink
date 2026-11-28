@@ -94,13 +94,21 @@ service cloud.firestore {
       allow create, update: if signedIn() && request.auth.uid == childUid
         && request.resource.data.keys().hasOnly(
              ['ready', 'inSession', 'monitoring', 'lastSeen', 'evWindowStart', 'evCount', 'evLast',
-              'battery', 'charging'])
+              'battery', 'charging', 'monitoringSince', 'sensitivity', 'categories'])
         && request.resource.data.get('ready', false) is bool
         // Заряд батареи: целое 0..100 (или нет поля), признак зарядки.
         && (request.resource.data.get('battery', 0) is int
             && request.resource.data.get('battery', 0) >= 0
             && request.resource.data.get('battery', 0) <= 100)
         && request.resource.data.get('charging', false) is bool
+        // Настройки мониторинга (выбирает ребёнок на своём телефоне, родитель только видит).
+        && (request.resource.data.get('monitoringSince', null) == null
+            || request.resource.data.monitoringSince is timestamp)
+        && request.resource.data.get('sensitivity', 'normal') in ['low', 'normal', 'high']
+        && request.resource.data.get('categories', []) is list
+        && request.resource.data.get('categories', []).size() <= 6
+        && request.resource.data.get('categories', []).hasOnly(
+             ['scream', 'crying', 'glass', 'alarm', 'gunshot', 'impact'])
         && request.resource.data.get('inSession', false) is bool
         && request.resource.data.get('monitoring', false) is bool
         && evCounterOk();

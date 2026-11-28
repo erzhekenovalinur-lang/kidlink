@@ -40,6 +40,17 @@ class MonitorController extends ChangeNotifier {
   int sentCount = 0;
   String? sendError;
 
+  /// Уровень громкости в дБ (0 - максимум микрофона), два раза в секунду. Только для индикатора
+  /// на этом телефоне: никуда не отправляется. Отдельный notifier, чтобы не перерисовывать весь экран.
+  final ValueNotifier<double?> level = ValueNotifier(null);
+  /// Когда включили мониторинг (для таймера и для родителя).
+  DateTime? startedAt;
+
+  /// Настройки, которые выбирают на телефоне ребёнка (хранятся в Android, MonitorConfig.kt).
+  static const allCategories = ['scream', 'crying', 'glass', 'alarm', 'gunshot', 'impact'];
+  String sensitivity = 'normal';
+  Set<String> enabled = allCategories.toSet();
+
   String? _parentUid;
   String? _errorCode; // код ошибки от сервиса, которую он может потом снять ('silent')
   String? _codedErrorText;
@@ -99,7 +110,9 @@ class MonitorController extends ChangeNotifier {
         await _detach();
       } else {
         running = true;
+        startedAt ??= DateTime.now();
         Presence.instance.update(monitoring: true);
+        _publishInfo();
       }
     } on PlatformException catch (e) {
       error = _explain(e);
@@ -137,7 +150,9 @@ class MonitorController extends ChangeNotifier {
         _applyInfo(info);
         _attach();
         running = true;
+        startedAt ??= DateTime.now();
         Presence.instance.update(monitoring: true);
+        _publishInfo();
         notifyListeners();
       } else if (!isRunning && running) {
         await _markStopped();
@@ -173,6 +188,10 @@ class MonitorController extends ChangeNotifier {
     if (info == null) return;
     modelInfo = info['model'] as String?;
     _modelVersion = (info['modelVersion'] as String?) ?? 'unknown';
+    final st = info['startedAt'];
+    if (st is int && st > 0) startedAt = DateTime.fromMillisecondsSinceEpoch(st);
+    final cfg = info['config'];
+    if (cfg is Map) _applyConfig(cfg);
     final um = info['unmatched'];
     unmatched = um is List ? um.map((e) => e.toString()).toList() : const [];
   }
@@ -193,6 +212,9 @@ class MonitorController extends ChangeNotifier {
     await _detach();
     running = false;
     top = const [];
+    startedAt = null;
+    level.value = null;
+    Presence.instance.monitoringSince = null;
     Presence.instance.update(monitoring: false);
     notifyListeners();
   }
@@ -214,7 +236,17 @@ class MonitorController extends ChangeNotifier {
           notifyListeners();
         }
         break;
+      case 'level':
+        final db = m['db'];
+        if (db is num) level.value = db.toDouble();
+        break;
       case 'state':
+        final st = m['startedAt'];
+        if (m['running'] == true && st is int && st > 0) {
+          startedAt = DateTime.fromMillisecondsSinceEpoch(st);
+          if (running) _publishInfo();
+          notifyListeners();
+        }
         if (m['running'] == false) {
           final reason = (m['reason'] as String?) ?? '';
           if (_starting) {
@@ -242,6 +274,54 @@ class MonitorController extends ChangeNotifier {
         }
         break;
     }
+  }
+
+  // ---------- настройки мониторинга ----------
+
+  void _applyConfig(Map<dynamic, dynamic> cfg) {
+    final s = cfg['sensitivity'];
+    if (s is String && const ['low', 'normal', 'high'].contains(s)) sensitivity = s;
+    final e = cfg['enabled'];
+    if (e is List) enabled = e.map((x) => x.toString()).where(allCategories.contains).toSet();
+  }
+
+  /// Прочитать сохранённые настройки (при открытии экрана ребёнка).
+  Future<void> loadConfig() async {
+    try {
+      final cfg = await _method.invokeMapMethod<String, dynamic>('getConfig');
+      if (cfg != null) {
+        _applyConfig(cfg);
+        notifyListeners();
+      }
+    } on PlatformException catch (_) {
+    } on MissingPluginException catch (_) {}
+  }
+
+  /// Сменить чувствительность или набор категорий. Работающий мониторинг подхватывает
+  /// изменения сразу, без перезапуска микрофона.
+  Future<void> setConfig({String? sensitivity, Set<String>? enabled}) async {
+    final s = sensitivity ?? this.sensitivity;
+    final e = enabled ?? this.enabled;
+    try {
+      final cfg = await _method.invokeMapMethod<String, dynamic>('setConfig', {
+        'sensitivity': s,
+        'enabled': e.toList(),
+      });
+      if (cfg != null) _applyConfig(cfg);
+    } on PlatformException catch (err) {
+      error = 'Настройки не сохранены: ${err.message}';
+    } on MissingPluginException catch (_) {}
+    if (running) _publishInfo();
+    notifyListeners();
+  }
+
+  /// Родитель видит, с какого времени работает мониторинг и что отслеживается.
+  void _publishInfo() {
+    Presence.instance.setMonitorInfo(
+      since: startedAt,
+      sensitivity: sensitivity,
+      categories: allCategories.where(enabled.contains).toList(),
+    );
   }
 
   void _sendRealEvent(Map<String, dynamic> m) {
