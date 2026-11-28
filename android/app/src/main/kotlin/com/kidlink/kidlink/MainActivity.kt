@@ -1,6 +1,8 @@
 package com.kidlink.kidlink
 
 import android.content.Intent
+import android.content.IntentFilter
+import android.os.BatteryManager
 import android.os.Build
 import android.provider.Settings
 import io.flutter.embedding.android.FlutterActivity
@@ -72,6 +74,22 @@ class MainActivity : FlutterActivity() {
                         "cancelAlert" -> {
                             MicService.cancelAlert(this)
                             result.success(null)
+                        }
+                        "battery" -> {
+                            // Липкий broadcast: читается без регистрации приёмника и без разрешений.
+                            val b = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+                            val level = b?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+                            val scale = b?.getIntExtra(BatteryManager.EXTRA_SCALE, -1) ?: -1
+                            val status = b?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
+                            if (level < 0 || scale <= 0) {
+                                result.success(null)
+                            } else {
+                                result.success(mapOf(
+                                    "level" to (level * 100 / scale).coerceIn(0, 100),
+                                    "charging" to (status == BatteryManager.BATTERY_STATUS_CHARGING ||
+                                        status == BatteryManager.BATTERY_STATUS_FULL)
+                                ))
+                            }
                         }
                         "openBatterySettings" -> {
                             startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))

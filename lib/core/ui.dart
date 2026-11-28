@@ -48,6 +48,9 @@ String reasonText(String? r) {
 
 const _months = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
 
+/// Месяц в родительном падеже: 1 -> «января».
+String monthGen(int month) => _months[month - 1];
+
 String fmtTime(DateTime d) {
   final l = d.toLocal();
   return '${_pad2(l.hour)}:${_pad2(l.minute)}';
@@ -208,6 +211,40 @@ class StatusPill extends StatelessWidget {
         const SizedBox(width: 8),
         Text(text, style: TextStyle(color: c, fontWeight: FontWeight.w700, fontSize: 14)),
       ]),
+    );
+  }
+}
+
+/// Заряд телефона ребёнка: 15% и меньше - красный, 30% и меньше - жёлтый.
+class BatteryPill extends StatelessWidget {
+  const BatteryPill({super.key, required this.level, this.charging = false});
+  final int level;
+  final bool charging;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.kid;
+    final tone = charging ? Tone.ok : level <= 15 ? Tone.danger : level <= 30 ? Tone.warn : Tone.muted;
+    final icon = charging
+        ? Icons.battery_charging_full_rounded
+        : level <= 15
+            ? Icons.battery_alert_rounded
+            : level <= 50
+                ? Icons.battery_3_bar_rounded
+                : Icons.battery_full_rounded;
+    return Semantics(
+      label: 'Заряд телефона $level процентов${charging ? ', заряжается' : ''}',
+      excludeSemantics: true,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        decoration: BoxDecoration(color: tone.bg(p), borderRadius: BorderRadius.circular(999)),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          Icon(icon, size: 16, color: tone.fg(p)),
+          const SizedBox(width: 4),
+          Text('$level%${charging ? ' · заряжается' : ''}',
+              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: tone.fg(p))),
+        ]),
+      ),
     );
   }
 }

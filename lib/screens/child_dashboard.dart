@@ -8,6 +8,7 @@ import '../services/child_controller.dart';
 import '../services/repo.dart';
 import '../services/sound_monitor.dart';
 import 'child_pair_screen.dart';
+import 'child_signals.dart';
 import 'permissions_screen.dart';
 import 'settings_screen.dart';
 
@@ -325,6 +326,8 @@ class _ChildDashboardState extends State<ChildDashboard> {
       children: [
         _onlineRow(),
         const SizedBox(height: 14),
+        const ChildSignalsCard(),
+        const SizedBox(height: 16),
         _monitorSection(context),
         const SizedBox(height: 16),
         _liveSection(context),

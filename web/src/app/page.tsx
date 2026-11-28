@@ -4,7 +4,7 @@ import Link from 'next/link';
 import Brand from '@/components/Brand';
 import Icon, { type IconName } from '@/components/Icon';
 import { useAuth } from '@/lib/auth';
-import { EVENT_LOOK, EVENT_TITLES, REAL_EVENT_TYPES } from '@/lib/eventTypes';
+import { EVENT_LOOK, EVENT_TITLES, SOUND_TYPES } from '@/lib/eventTypes';
 
 const STEPS: { icon: IconName; title: string; text: string }[] = [
   { icon: 'mic', title: 'Ребёнок включает мониторинг', text: 'Одной кнопкой на своём телефоне. Пока он работает, на экране и в шторке видно «Микрофон ВКЛЮЧЁН». Выключить можно в любой момент.' },
@@ -136,7 +136,7 @@ export default function Landing() {
 
             <h3 style={{ marginTop: 48 }}>Что распознаёт KidLink</h3>
             <div className="row">
-              {REAL_EVENT_TYPES.map((t) => (
+              {SOUND_TYPES.map((t) => (
                 <span key={t} className={`pill tone-${EVENT_LOOK[t].tone}`}><Icon name={EVENT_LOOK[t].icon} size={18} />{EVENT_TITLES[t]}</span>
               ))}
             </div>

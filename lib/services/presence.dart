@@ -4,9 +4,12 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 
+import '../core/native.dart';
+
 /// Отметка «устройство на связи» для родителя: документ devices/{uid}.
 /// Пишется только пока включён хотя бы один режим (готовность к прослушиванию
 /// или мониторинг звуков), раз в минуту. Это экономит бесплатную квоту Firestore.
+/// Вместе с отметкой уходит заряд батареи: родителю видно, что телефон скоро сядет.
 class Presence {
   Presence._();
   static final Presence instance = Presence._();
@@ -46,6 +49,7 @@ class Presence {
   Future<void> _tick() async {
     final u = FirebaseAuth.instance.currentUser;
     if (u == null) return;
+    final bat = await Native.battery();
     try {
       await FirebaseFirestore.instance
           .collection('devices')
@@ -55,6 +59,8 @@ class Presence {
         'inSession': inSession,
         'monitoring': monitoring,
         'lastSeen': FieldValue.serverTimestamp(),
+        if (bat != null) 'battery': bat.level,
+        if (bat != null) 'charging': bat.charging,
       }, SetOptions(merge: true)).timeout(const Duration(seconds: 8));
       online.value = true;
     } catch (_) {

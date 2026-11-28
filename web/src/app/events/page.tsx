@@ -39,7 +39,17 @@ export default function Events() {
         setEvents(all);
         // Браузерное уведомление только о настоящих событиях и только пока вкладка открыта.
         if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
-          for (const e of added) if (!e.isTest) new Notification(`KidLink: ${eventTitle(e.type)}`, { body: `Уверенность ${Math.round(e.confidence * 100)}%` });
+          for (const e of added) {
+            if (e.isTest) continue;
+            if (e.type === 'help') {
+              // Не исчезает сама: родитель должен увидеть.
+              new Notification('KidLink: ребёнок просит помощи', { body: 'Нажата кнопка «Нужна помощь». Свяжитесь с ребёнком.', requireInteraction: true });
+            } else if (e.type === 'checkin') {
+              new Notification('KidLink: всё хорошо', { body: 'Ребёнок отметился кнопкой «Всё хорошо».' });
+            } else {
+              new Notification(`KidLink: ${eventTitle(e.type)}`, { body: `Уверенность ${Math.round(e.confidence * 100)}%` });
+            }
+          }
         }
       },
       (e) => setErr(e.message.includes('index')

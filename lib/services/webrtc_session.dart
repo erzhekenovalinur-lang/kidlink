@@ -154,6 +154,8 @@ class ChildAudioSession extends _AudioSessionBase {
     await sessionRef.update({
       'offer': {'sdp': offer.sdp, 'type': offer.type},
       'status': 'accepted',
+      // Отметка «ребёнок принял»: по ней история отличает сеанс от отменённого запроса.
+      'acceptedAt': FieldValue.serverTimestamp(),
     });
 
     _subs.add(sessionRef.snapshots().listen((snap) async {

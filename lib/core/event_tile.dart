@@ -17,19 +17,26 @@ class EventTile extends StatelessWidget {
     final k = kindOf(e.type);
     final pct = (e.confidence * 100).round();
     final unseen = !e.seen;
+    final signal = isSignal(e.type);
+    final help = e.type == 'help';
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
       child: Material(
         color: p.surface,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(18),
-          side: BorderSide(color: unseen ? p.accent.withValues(alpha: .5) : p.line, width: unseen ? 1.5 : 1),
+          side: BorderSide(
+            color: help && unseen ? p.danger : unseen ? p.accent.withValues(alpha: .5) : p.line,
+            width: unseen ? 1.5 : 1,
+          ),
         ),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: unseen ? () => Repo.markSeen([e.id]) : null,
           child: Container(
-            decoration: unseen ? BoxDecoration(border: Border(left: BorderSide(color: p.accent, width: 4))) : null,
+            decoration: unseen
+                ? BoxDecoration(border: Border(left: BorderSide(color: help ? p.danger : p.accent, width: 4)))
+                : null,
             padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
             child: Row(children: [
               ToneIcon(k.icon, tone: k.tone, size: 46),
@@ -54,13 +61,17 @@ class EventTile extends StatelessWidget {
                   Text(
                     [
                       ?childName,
-                      e.isTest ? 'проверка доставки, не распознавание' : 'уверенность $pct%',
+                      e.isTest
+                          ? 'проверка доставки, не распознавание'
+                          : signal
+                              ? 'ребёнок нажал кнопку сам'
+                              : 'уверенность $pct%',
                     ].join(' · '),
                     style: TextStyle(fontSize: 13, color: p.muted),
                   ),
-                  if (!e.isTest && e.label.isNotEmpty)
+                  if (!e.isTest && !signal && e.label.isNotEmpty)
                     Text('Класс модели: ${e.label}', style: TextStyle(fontSize: 12, color: p.muted)),
-                  if (!e.isTest) ...[
+                  if (!e.isTest && !signal) ...[
                     const SizedBox(height: 6),
                     SizedBox(
                       width: 110,

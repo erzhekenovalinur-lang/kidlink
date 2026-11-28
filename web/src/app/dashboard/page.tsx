@@ -29,6 +29,34 @@ function greeting(): string {
   return h < 5 ? 'Доброй ночи' : h < 12 ? 'Доброе утро' : h < 18 ? 'Добрый день' : 'Добрый вечер';
 }
 
+function BatteryPill({ level, charging }: { level: number; charging: boolean }) {
+  const tone = charging ? 'ok' : level <= 15 ? 'danger' : level <= 30 ? 'warn' : 'muted';
+  return (
+    <span className={`pill tone-${tone}`} title="Заряд телефона на момент последней связи"
+      aria-label={`Заряд телефона ${level}%${charging ? ', заряжается' : ''}`}>
+      <Icon name={charging ? 'bolt' : 'battery'} size={16} />{level}%{charging ? ' · заряжается' : ''}
+    </span>
+  );
+}
+
+function HelpAlert({ events, names }: { events: EventRec[]; names: Map<string, string> }) {
+  const e = events[0];
+  return (
+    <div className="help-alert" role="alert">
+      <span className="ico lg tone-danger"><Icon name="sos" size={30} /></span>
+      <div style={{ flex: 1, minWidth: 0 }}>
+        <h2>{names.get(e.childUid) ?? 'Ребёнок'}: «Нужна помощь»</h2>
+        <p className="small" style={{ margin: '2px 0 6px', fontWeight: 700 }}>
+          Нажато в {e.createdAt?.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' }) ?? '…'}
+          {events.length > 1 && <> · сигналов: {events.length}</>}
+        </p>
+        <p style={{ margin: 0 }}>Ребёнок сам нажал кнопку. Свяжитесь с ним. Если есть опасность, звоните 112.</p>
+      </div>
+      <button className="danger" onClick={() => markSeen(events.map((x) => x.id))}><Icon name="check" size={18} />Увидено</button>
+    </div>
+  );
+}
+
 function ChildCard({ link, parentUid, last }: { link: ChildLink; parentUid: string; last?: EventRec }) {
   const [dev, setDev] = useState<DeviceState | null>(null);
   const [, force] = useState(0);
@@ -45,7 +73,10 @@ function ChildCard({ link, parentUid, last }: { link: ChildLink; parentUid: stri
             <span className="muted small">Телефон ребёнка</span>
           </div>
         </div>
-        <span className={`pill tone-${s.tone}`}><span className={`dot${s.live ? ' live' : ''}`} />{s.text}</span>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+          <span className={`pill tone-${s.tone}`}><span className={`dot${s.live ? ' live' : ''}`} />{s.text}</span>
+          {dev?.battery != null && <BatteryPill level={dev.battery} charging={dev.charging} />}
+        </div>
       </div>
       <p className="muted small">{s.hint}</p>
       <div className="card flat" style={{ background: 'var(--surface-2)', border: 0, padding: '12px 14px', display: 'flex', gap: 10, alignItems: 'center' }}>
@@ -57,6 +88,7 @@ function ChildCard({ link, parentUid, last }: { link: ChildLink; parentUid: stri
       </div>
       <div className="row" style={{ marginBottom: 0 }}>
         <Link className="btn soft" href="/events/"><Icon name="bell" size={18} />События</Link>
+        <Link className="btn quiet" href="/report/"><Icon name="chart" size={18} />Неделя</Link>
         <button className="quiet" onClick={async () => {
           if (!confirm(`Отвязать телефон «${link.childName}»? События этого телефона тоже будут удалены.`)) return;
           try { await unlinkChild(parentUid, link.childUid); }
@@ -85,6 +117,11 @@ export default function Dashboard() {
   return (
     <Shell title={`${greeting()}!`} subtitle="Здесь видно, включён ли мониторинг и что услышала нейросеть."
       actions={<Link className="btn" href="/pair/"><Icon name="link" size={18} />Привязать телефон</Link>}>
+
+      {(() => {
+        const help = events.filter((e) => e.type === 'help' && !e.seen);
+        return help.length > 0 ? <HelpAlert events={help} names={names} /> : null;
+      })()}
 
       <div className="stats" style={{ marginBottom: 24 }}>
         {[

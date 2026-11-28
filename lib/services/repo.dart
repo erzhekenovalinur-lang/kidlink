@@ -30,11 +30,14 @@ class SessionRecord {
     this.createdAt,
     this.endedAt,
     this.endReason,
+    this.acceptedAt,
   });
   final String id;
   final String childName;
   final String status;
   final DateTime? createdAt;
+  /// Когда ребёнок принял запрос. Нет поля - сеанс не состоялся (отклонён, отменён, без ответа).
+  final DateTime? acceptedAt;
   final DateTime? endedAt;
   final String? endReason;
 
@@ -47,6 +50,7 @@ class SessionRecord {
       createdAt: _dt(m['createdAt']),
       endedAt: _dt(m['endedAt']),
       endReason: m['endReason'] as String?,
+      acceptedAt: _dt(m['acceptedAt']),
     );
   }
 }
@@ -327,6 +331,35 @@ class Repo {
       resetEventQuota();
       rethrow;
     }
+  }
+
+  /// Сигнал, который ребёнок отправил сам кнопкой: 'checkin' («Всё хорошо») или 'help'
+  /// («Нужна помощь»). Это не распознавание: modelVersion 'manual', уверенность 1
+  /// (так требуют правила Firestore). Идёт через тот же лимит событий.
+  static Future<void> sendSignal(String type) async {
+    assert(type == 'checkin' || type == 'help');
+    final link = await getChildLink();
+    if (link == null) throw AppError('Телефон не привязан к родителю');
+    await createEvent(
+      parentUid: link.parentUid,
+      type: type,
+      label: '',
+      confidence: 1,
+      modelVersion: 'manual',
+    );
+  }
+
+  /// События за последние [days] дней (для отчёта «Как прошла неделя»).
+  static Future<List<EventRecord>> parentEventsSince(int days) async {
+    final from = DateTime.now().subtract(Duration(days: days));
+    final s = await _db
+        .collection('events')
+        .where('parentUid', isEqualTo: uid)
+        .where('createdAt', isGreaterThanOrEqualTo: Timestamp.fromDate(from))
+        .orderBy('createdAt', descending: true)
+        .limit(1000)
+        .get();
+    return s.docs.map(EventRecord.fromDoc).toList();
   }
 
   static Stream<List<EventRecord>> parentEvents() => _db

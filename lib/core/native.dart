@@ -19,6 +19,20 @@ class Native {
 
   static Future<void> cancelAlert() => _soft('cancelAlert');
 
+  /// Заряд батареи: (уровень 0..100, заряжается). null, если Android не сообщил.
+  static Future<({int level, bool charging})?> battery() async {
+    try {
+      final m = await _ch.invokeMapMethod<String, dynamic>('battery');
+      final level = m?['level'];
+      if (level is! int) return null;
+      return (level: level.clamp(0, 100), charging: m?['charging'] == true);
+    } on PlatformException catch (_) {
+      return null;
+    } on MissingPluginException catch (_) {
+      return null;
+    }
+  }
+
   static Future<void> openBatterySettings() => _soft('openBatterySettings');
 
   static Future<void> _soft(String method, [Map<String, dynamic>? args]) async {

@@ -10,6 +10,7 @@ import 'device_connection_screen.dart';
 import 'events_screen.dart';
 import 'session_history_screen.dart';
 import 'settings_screen.dart';
+import 'weekly_report_screen.dart';
 
 String _greeting() {
   final h = DateTime.now().hour;
@@ -25,7 +26,8 @@ class ParentDashboard extends StatefulWidget {
 
 class _ParentDashboardState extends State<ParentDashboard> {
   late final Stream<List<Link>> _links = Repo.parentLinks();
-  late final Stream<List<EventRecord>> _events = Repo.parentEvents();
+  // Один запрос на два виджета: плашка «Нужна помощь» и последние события.
+  late final Stream<List<EventRecord>> _events = Repo.parentEvents().asBroadcastStream();
 
   void _push(Widget w) => Navigator.push(context, MaterialPageRoute(builder: (_) => w));
 
@@ -82,6 +84,14 @@ class _ParentDashboardState extends State<ParentDashboard> {
               Text('Здесь видно, включён ли мониторинг и что услышала нейросеть.',
                   style: TextStyle(fontSize: 15, color: p.muted)),
               const SizedBox(height: 18),
+              StreamBuilder<List<EventRecord>>(
+                stream: _events,
+                builder: (context, es) {
+                  final help = (es.data ?? const <EventRecord>[]).where((e) => e.type == 'help' && !e.seen).toList();
+                  if (help.isEmpty) return const SizedBox.shrink();
+                  return _HelpAlert(events: help, names: names);
+                },
+              ),
               if (links.isEmpty)
                 Card(
                   child: EmptyState(
@@ -105,6 +115,20 @@ class _ParentDashboardState extends State<ParentDashboard> {
                   icon: const Icon(Icons.add_rounded),
                   label: const Text('Добавить ребёнка'),
                 ),
+              if (links.isNotEmpty) ...[
+                const SizedBox(height: 14),
+                Card(
+                  clipBehavior: Clip.antiAlias,
+                  child: ListTile(
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                    leading: const ToneIcon(Icons.insights_rounded, tone: Tone.brand, size: 44),
+                    title: const Text('Как прошла неделя', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+                    subtitle: Text('События по дням, сигналы ребёнка, подключения', style: TextStyle(color: p.muted)),
+                    trailing: Icon(Icons.chevron_right_rounded, color: p.muted),
+                    onTap: () => _push(const WeeklyReportScreen()),
+                  ),
+                ),
+              ],
               StreamBuilder<List<EventRecord>>(
                 stream: _events,
                 builder: (context, es) {
@@ -232,8 +256,13 @@ class _ChildCardState extends State<_ChildCard> {
                     final hint = seen != null
                         ? 'Был на связи ${fmtDateTime(seen)}'
                         : 'Нет данных об устройстве';
+                    final bat = m?['battery'];
+                    final charging = m?['charging'] == true;
                     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      StatusPill(text: text, tone: tone, live: live),
+                      Wrap(spacing: 8, runSpacing: 8, children: [
+                        StatusPill(text: text, tone: tone, live: live),
+                        if (bat is int) BatteryPill(level: bat, charging: charging),
+                      ]),
                       const SizedBox(height: 8),
                       Text(hint, style: TextStyle(fontSize: 13, color: p.muted)),
                     ]);
@@ -254,6 +283,64 @@ class _ChildCardState extends State<_ChildCard> {
               ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Плашка вверху главной: ребёнок нажал «Нужна помощь», а родитель ещё не отметил, что увидел.
+class _HelpAlert extends StatelessWidget {
+  const _HelpAlert({required this.events, required this.names});
+  final List<EventRecord> events;
+  final Map<String, String> names;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.kid;
+    final e = events.first;
+    final who = names[e.childUid] ?? 'Ребёнок';
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 14),
+      child: Semantics(
+        liveRegion: true,
+        child: Container(
+          padding: const EdgeInsets.all(18),
+          decoration: BoxDecoration(
+            color: p.dangerSoft,
+            borderRadius: BorderRadius.circular(22),
+            border: Border.all(color: p.danger, width: 2),
+          ),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Row(children: [
+              const ToneIcon(Icons.sos_rounded, tone: Tone.danger, size: 52),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text('$who: «Нужна помощь»',
+                      style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: p.danger, height: 1.2)),
+                  const SizedBox(height: 2),
+                  Text(
+                    [
+                      if (e.createdAt != null) 'Нажато в ${fmtTime(e.createdAt!)}',
+                      if (events.length > 1) 'сигналов: ${events.length}',
+                    ].join(' · '),
+                    style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+                  ),
+                ]),
+              ),
+            ]),
+            const SizedBox(height: 10),
+            const Text('Ребёнок сам нажал кнопку. Свяжитесь с ним. Если есть опасность, звоните 112.',
+                style: TextStyle(fontSize: 15, height: 1.4)),
+            const SizedBox(height: 14),
+            FilledButton.icon(
+              style: FilledButton.styleFrom(backgroundColor: p.danger, minimumSize: const Size.fromHeight(52)),
+              onPressed: () => Repo.markSeen(events.map((x) => x.id)),
+              icon: const Icon(Icons.done_rounded),
+              label: const Text('Увидено'),
+            ),
+          ]),
         ),
       ),
     );

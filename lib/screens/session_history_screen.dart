@@ -21,6 +21,8 @@ class _SessionHistoryScreenState extends State<SessionHistoryScreen> {
         return 'Отклонён';
       case 'ended':
         if (r.endReason == 'timeout') return 'Без ответа';
+        // Ребёнок не принял запрос, а родитель его отменил.
+        if (r.acceptedAt == null) return 'Запрос отменён до ответа';
         final t = reasonText(r.endReason);
         return t.isEmpty ? 'Завершён' : t;
       case 'requested':
@@ -37,8 +39,8 @@ class _SessionHistoryScreenState extends State<SessionHistoryScreen> {
       if (r.endReason == 'error' || (r.endReason ?? '').startsWith('connection') || (r.endReason ?? '').startsWith('mic')) {
         return (Icons.sync_problem_rounded, Tone.danger);
       }
-      // Нейтрально: без поля acceptedAt не отличить отменённый запрос от состоявшегося сеанса.
-      return (Icons.call_end_rounded, Tone.brand);
+      if (r.acceptedAt == null) return (Icons.phone_disabled_rounded, Tone.muted);
+      return (Icons.hearing_rounded, Tone.ok);
     }
     return (Icons.help_outline_rounded, Tone.muted);
   }
@@ -70,8 +72,9 @@ class _SessionHistoryScreenState extends State<SessionHistoryScreen> {
               children.add(GroupLabel(d));
               day = d;
             }
-            final dur = (r.createdAt != null && r.endedAt != null)
-                ? fmtDuration(r.endedAt!.difference(r.createdAt!).inSeconds)
+            // Длительность считаем от принятия: ожидание ответа сеансом не было.
+            final dur = (r.acceptedAt != null && r.endedAt != null)
+                ? fmtDuration(r.endedAt!.difference(r.acceptedAt!).inSeconds)
                 : null;
             final (icon, tone) = _look(r);
             children.add(Padding(

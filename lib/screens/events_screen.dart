@@ -77,7 +77,7 @@ class _EventsScreenState extends State<EventsScreen> {
               return ListView(
                 padding: const EdgeInsets.fromLTRB(16, 0, 16, 32),
                 children: [
-                  Text('Что услышала нейросеть на телефоне ребёнка. Звука здесь нет: только тип и время.',
+                  Text('Что услышала нейросеть и какие сигналы отправил ребёнок. Звука здесь нет: только тип и время.',
                       style: TextStyle(fontSize: 14, color: p.muted)),
                   const SizedBox(height: 12),
                   SingleChildScrollView(

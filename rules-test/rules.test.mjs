@@ -158,6 +158,45 @@ describe('события: формат', () => {
   });
 });
 
+describe('сигналы ребёнка и заряд батареи', () => {
+  const signal = (type, over = {}) => eventData({ type, label: '', confidence: 1, modelVersion: 'manual', ...over });
+
+  test('«Всё хорошо» и «Нужна помощь» принимаются', async () => {
+    await assertSucceeds(addEvent(child(CHILD_A), CHILD_A, 'sig1', signal('checkin')));
+    await assertSucceeds(addEvent(child(CHILD_A), CHILD_A, 'sig2', signal('help')));
+  });
+
+  test('сигнал только с modelVersion manual и уверенностью 1', async () => {
+    await assertFails(addEvent(child(CHILD_A), CHILD_A, 'sig3', signal('help', { modelVersion: 'yamnet:1' })));
+    await assertFails(addEvent(child(CHILD_A), CHILD_A, 'sig4', signal('help', { confidence: 0.5 })));
+    await assertFails(addEvent(child(CHILD_A), CHILD_A, 'sig5', signal('checkin', { isTest: true })));
+  });
+
+  test('распознавание не может выдать себя за нажатие', async () => {
+    await assertFails(addEvent(child(CHILD_A), CHILD_A, 'sig6', eventData({ modelVersion: 'manual' })));
+  });
+
+  test('сигнал за другого ребёнка отклоняется', async () => {
+    await assertFails(addEvent(child(CHILD_B), CHILD_B, 'sig7', signal('help')));
+  });
+
+  test('заряд батареи: 0..100 целым, зарядка bool', async () => {
+    const dev = doc(child(CHILD_A), 'devices', CHILD_A);
+    await assertSucceeds(setDoc(dev, { battery: 57, charging: true, lastSeen: serverTimestamp() }, { merge: true }));
+    await assertFails(setDoc(dev, { battery: 101 }, { merge: true }));
+    await assertFails(setDoc(dev, { battery: -1 }, { merge: true }));
+    await assertFails(setDoc(dev, { battery: 'full' }, { merge: true }));
+    await assertFails(setDoc(dev, { charging: 'yes' }, { merge: true }));
+    await assertFails(setDoc(doc(child(CHILD_B), 'devices', CHILD_A), { battery: 50 }, { merge: true }));
+  });
+
+  test('родитель читает заряд, чужой родитель нет', async () => {
+    await seed((db) => setDoc(doc(db, 'devices', CHILD_A), { battery: 40 }, { merge: true }));
+    await assertSucceeds(getDoc(doc(parent(PARENT_A), 'devices', CHILD_A)));
+    await assertFails(getDoc(doc(parent(PARENT_B), 'devices', CHILD_A)));
+  });
+});
+
 describe('лимит событий (30 за 10 минут)', () => {
   const db = () => child(CHILD_A);
   const setCounter = (fields) => seed((s) => setDoc(doc(s, 'devices', CHILD_A), fields, { merge: true }));
@@ -313,6 +352,21 @@ describe('сеансы: статусы и очистка', () => {
 
   test('ребёнок принимает и передаёт offer', async () => {
     await assertSucceeds(updateDoc(doc(child(CHILD_A), 'sessions', 'sA'), { status: 'accepted', offer: { sdp: 'x' } }));
+  });
+
+  test('acceptedAt ставит ребёнок при принятии, серверным временем', async () => {
+    await assertSucceeds(updateDoc(doc(child(CHILD_A), 'sessions', 'sA'),
+      { status: 'accepted', offer: { sdp: 'x' }, acceptedAt: serverTimestamp() }));
+  });
+
+  test('acceptedAt: не своё время, не без принятия, не родителем, не повторно', async () => {
+    const ref = (db) => doc(db, 'sessions', 'sA');
+    await assertFails(updateDoc(ref(child(CHILD_A)), { status: 'accepted', acceptedAt: Timestamp.fromMillis(0) }));
+    await assertFails(updateDoc(ref(child(CHILD_A)), { status: 'declined', acceptedAt: serverTimestamp() }));
+    await assertFails(updateDoc(ref(parent(PARENT_A)), { acceptedAt: serverTimestamp() }));
+    await seed((db) => setDoc(ref(db), { parentUid: PARENT_A, childUid: CHILD_A, status: 'accepted', acceptedAt: Timestamp.now() }));
+    await assertFails(updateDoc(ref(child(CHILD_A)), { status: 'active', acceptedAt: serverTimestamp() }));
+    await assertSucceeds(updateDoc(ref(child(CHILD_A)), { status: 'active' }));
   });
 
   test('ребёнок отклоняет', async () => {

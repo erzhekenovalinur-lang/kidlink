@@ -5,7 +5,12 @@ import {
 import { db } from './firebase';
 
 export interface ChildLink { childUid: string; childName: string; pairingCode?: string }
-export interface DeviceState { ready: boolean; inSession: boolean; monitoring: boolean; lastSeen: Date | null }
+export interface DeviceState {
+  ready: boolean; inSession: boolean; monitoring: boolean; lastSeen: Date | null;
+  /** Заряд телефона ребёнка 0..100 на момент lastSeen (если телефон его сообщил). */
+  battery: number | null; charging: boolean;
+}
+export interface SessionRec { id: string; childUid: string; status: string; createdAt: Date | null; acceptedAt: Date | null }
 export interface EventRec {
   id: string; childUid: string; type: string; label: string; confidence: number;
   isTest: boolean; seen: boolean; createdAt: Date | null;
@@ -49,6 +54,7 @@ export function watchDevice(childUid: string, cb: (d: DeviceState | null) => voi
     cb(m ? {
       ready: m.ready === true, inSession: m.inSession === true, monitoring: m.monitoring === true,
       lastSeen: m.lastSeen instanceof Timestamp ? m.lastSeen.toDate() : null,
+      battery: typeof m.battery === 'number' ? m.battery : null, charging: m.charging === true,
     } : null);
   });
 }
@@ -75,6 +81,25 @@ export function watchEvents(parentUid: string, cb: (e: EventRec[], added: EventR
     },
     onError,
   );
+}
+
+/** События за последние days дней (отчёт «Как прошла неделя»). */
+export async function getEventsSince(parentUid: string, days: number): Promise<EventRec[]> {
+  const from = Timestamp.fromMillis(Date.now() - days * 86_400_000);
+  const s = await getDocs(query(collection(db, 'events'), where('parentUid', '==', parentUid),
+    where('createdAt', '>=', from), orderBy('createdAt', 'desc'), limit(1000)));
+  return s.docs.map(toEvent);
+}
+
+/** Сеансы «Слушать» за последние days дней: только время и результат. */
+export async function getSessionsSince(parentUid: string, days: number): Promise<SessionRec[]> {
+  const from = Date.now() - days * 86_400_000;
+  const s = await getDocs(query(collection(db, 'sessions'), where('parentUid', '==', parentUid)));
+  const ts = (v: unknown) => (v instanceof Timestamp ? v.toDate() : null);
+  return s.docs
+    .map((d) => ({ id: d.id, childUid: String(d.data().childUid ?? ''), status: String(d.data().status ?? ''),
+      createdAt: ts(d.data().createdAt), acceptedAt: ts(d.data().acceptedAt) }))
+    .filter((x) => x.createdAt && x.createdAt.getTime() >= from);
 }
 
 export async function markSeen(ids: string[]): Promise<void> {

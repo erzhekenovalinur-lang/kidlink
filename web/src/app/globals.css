@@ -156,10 +156,10 @@ button.chip[aria-pressed=true] { background: var(--fg); color: var(--bg); border
   .app { grid-template-columns: 1fr; }
   .side { display: none; }
   .main { padding-top: 20px; }
-  .tabbar { display: grid; grid-template-columns: repeat(4, 1fr); position: fixed; left: 0; right: 0; bottom: 0; z-index: 20;
+  .tabbar { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); position: fixed; left: 0; right: 0; bottom: 0; z-index: 20;
     background: var(--surface); border-top: 1px solid var(--line); padding: 6px 4px calc(6px + env(safe-area-inset-bottom)); }
   .tabbar a { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 0; font-size: 12px; font-weight: 700;
-    color: var(--muted); text-decoration: none; border-radius: 12px; position: relative; }
+    color: var(--muted); text-decoration: none; border-radius: 12px; position: relative; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .tabbar a[aria-current=page] { color: var(--brand); }
   .tabbar .count { position: absolute; top: 2px; left: calc(50% + 6px); min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px;
     background: var(--accent); color: #fff; font-size: 11px; display: grid; place-items: center; }
@@ -267,3 +267,31 @@ details.faq p { margin: 12px 0 0; color: var(--muted); }
 .ring { --p: 100; width: 120px; height: 120px; border-radius: 50%; display: grid; place-items: center; margin: 0 auto;
   background: conic-gradient(var(--brand) calc(var(--p) * 1%), var(--surface-2) 0); }
 .ring span { width: 98px; height: 98px; border-radius: 50%; background: var(--surface); display: grid; place-items: center; font-weight: 800; font-size: 24px; }
+
+/* ---------- сигнал «Нужна помощь» ---------- */
+.help-alert { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; padding: 18px 20px; margin-bottom: 24px;
+  border-radius: 22px; background: var(--danger-soft); border: 2px solid var(--danger); }
+.help-alert h2 { margin: 0; color: var(--danger); font-size: 21px; }
+.feed li.help.unseen { border-color: var(--danger); box-shadow: inset 4px 0 0 var(--danger); }
+
+/* ---------- отчёт «Как прошла неделя»: столбики по дням ---------- */
+.bars { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; align-items: end; height: 170px;
+  border-bottom: 1px solid var(--line); padding-top: 8px; }
+.bars .col { position: relative; display: flex; flex-direction: column; justify-content: flex-end; align-items: center;
+  height: 100%; padding: 0 6px; cursor: default; outline: none; }
+.bars .bar { width: 100%; max-width: 44px; background: var(--brand); border-radius: 4px 4px 0 0; min-height: 6px; }
+.bars .bar.zero { background: var(--line); min-height: 3px; height: 3px; }
+.bars .val { font-size: 13px; font-weight: 800; margin-bottom: 4px; }
+.bars .tip { position: absolute; bottom: calc(100% - 8px); left: 50%; transform: translateX(-50%); white-space: nowrap;
+  background: var(--fg); color: var(--bg); font-size: 13px; font-weight: 700; padding: 4px 8px; border-radius: 8px;
+  opacity: 0; pointer-events: none; transition: opacity .12s; }
+.bars .col:hover .tip, .bars .col:focus-visible .tip { opacity: 1; }
+.bars .col:hover .bar:not(.zero), .bars .col:focus-visible .bar:not(.zero) { background: var(--brand-strong); }
+.bar-labels { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; margin-top: 6px; text-align: center;
+  font-size: 13px; color: var(--muted); }
+.bar-labels .today { color: var(--fg); font-weight: 800; }
+.type-row { display: grid; grid-template-columns: auto 1fr auto; gap: 12px; align-items: center; margin-bottom: 12px; }
+.type-row .track { height: 6px; border-radius: 4px; background: var(--surface-2); margin-top: 6px; overflow: hidden; }
+.type-row .track i { display: block; height: 100%; background: var(--brand); border-radius: 4px; }
+.stats.four { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (min-width: 1100px) { .stats.four { grid-template-columns: repeat(4, minmax(0, 1fr)); } }

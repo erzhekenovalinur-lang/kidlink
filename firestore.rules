@@ -93,8 +93,14 @@ service cloud.firestore {
     match /devices/{childUid} {
       allow create, update: if signedIn() && request.auth.uid == childUid
         && request.resource.data.keys().hasOnly(
-             ['ready', 'inSession', 'monitoring', 'lastSeen', 'evWindowStart', 'evCount', 'evLast'])
+             ['ready', 'inSession', 'monitoring', 'lastSeen', 'evWindowStart', 'evCount', 'evLast',
+              'battery', 'charging'])
         && request.resource.data.get('ready', false) is bool
+        // Заряд батареи: целое 0..100 (или нет поля), признак зарядки.
+        && (request.resource.data.get('battery', 0) is int
+            && request.resource.data.get('battery', 0) >= 0
+            && request.resource.data.get('battery', 0) <= 100)
+        && request.resource.data.get('charging', false) is bool
         && request.resource.data.get('inSession', false) is bool
         && request.resource.data.get('monitoring', false) is bool
         && evCounterOk();
@@ -121,7 +127,7 @@ service cloud.firestore {
         && linkExists(request.auth.uid)
         && linkOf(request.auth.uid).parentUid == request.resource.data.parentUid
         && request.resource.data.type in
-             ['scream', 'crying', 'glass', 'alarm', 'gunshot', 'impact', 'test']
+             ['scream', 'crying', 'glass', 'alarm', 'gunshot', 'impact', 'test', 'checkin', 'help']
         && request.resource.data.label is string
         && request.resource.data.label.size() <= 80
         && request.resource.data.confidence is number
@@ -133,6 +139,11 @@ service cloud.firestore {
         && request.resource.data.isTest is bool
         // Тестовое событие обязано иметь тип test, настоящее - не может его иметь.
         && ((request.resource.data.isTest == true) == (request.resource.data.type == 'test'))
+        // Сигналы ребёнка («Всё хорошо», «Нужна помощь») нажимаются вручную: modelVersion
+        // строго 'manual' и уверенность 1. Распознавание не может выдать себя за нажатие и наоборот.
+        && ((request.resource.data.type in ['checkin', 'help'])
+            == (request.resource.data.modelVersion == 'manual'))
+        && (!(request.resource.data.type in ['checkin', 'help']) || request.resource.data.confidence == 1)
         && request.resource.data.seen == false
         && request.resource.data.expireAt is timestamp
         && request.resource.data.expireAt <= request.time + duration.value(31, 'd');
@@ -169,7 +180,12 @@ service cloud.firestore {
           (resource.data.childUid == request.auth.uid
             && request.resource.data.status in ['accepted', 'active', 'ended', 'declined']
             && request.resource.data.diff(resource.data).affectedKeys()
-                 .hasOnly(['status', 'offer', 'endedAt', 'endReason']))
+                 .hasOnly(['status', 'offer', 'endedAt', 'endReason', 'acceptedAt'])
+            // Время принятия ставится один раз, серверное, только при переходе в accepted.
+            && (!('acceptedAt' in request.resource.data.diff(resource.data).affectedKeys())
+                || (resource.data.status == 'requested'
+                    && request.resource.data.status == 'accepted'
+                    && request.resource.data.acceptedAt == request.time)))
           ||
           (resource.data.parentUid == request.auth.uid
             && request.resource.data.status in [resource.data.status, 'ended']
