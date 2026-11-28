@@ -46,6 +46,108 @@ String reasonText(String? r) {
   }
 }
 
+const _months = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
+
+String fmtTime(DateTime d) {
+  final l = d.toLocal();
+  return '${_pad2(l.hour)}:${_pad2(l.minute)}';
+}
+
+/// «Сегодня», «Вчера» или «28 ноября».
+String dayLabel(DateTime? d) {
+  if (d == null) return 'Только что';
+  final l = d.toLocal();
+  final now = DateTime.now();
+  final diff = DateTime(now.year, now.month, now.day).difference(DateTime(l.year, l.month, l.day)).inDays;
+  if (diff == 0) return 'Сегодня';
+  if (diff == 1) return 'Вчера';
+  return '${l.day} ${_months[l.month - 1]}${l.year != now.year ? ' ${l.year}' : ''}';
+}
+
+/// Крупная шапка экрана: иконка в круге, заголовок, подзаголовок.
+class PageHero extends StatelessWidget {
+  const PageHero({super.key, required this.icon, required this.title, this.subtitle, this.tone = Tone.brand, this.center = true});
+  final IconData icon;
+  final String title;
+  final String? subtitle;
+  final Tone tone;
+  final bool center;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.kid;
+    final align = center ? CrossAxisAlignment.center : CrossAxisAlignment.start;
+    final ta = center ? TextAlign.center : TextAlign.start;
+    return Column(crossAxisAlignment: align, children: [
+      ToneIcon(icon, tone: tone, size: 80),
+      const SizedBox(height: 20),
+      Text(title, textAlign: ta, style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w800, height: 1.2)),
+      if (subtitle != null) ...[
+        const SizedBox(height: 8),
+        Text(subtitle!, textAlign: ta, style: TextStyle(fontSize: 16, height: 1.45, color: p.muted)),
+      ],
+    ]);
+  }
+}
+
+/// Подпись группы в ленте («СЕГОДНЯ»).
+class GroupLabel extends StatelessWidget {
+  const GroupLabel(this.text, {super.key});
+  final String text;
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.fromLTRB(4, 20, 4, 10),
+        child: Text(text.toUpperCase(),
+            style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, letterSpacing: .8, color: context.kid.muted)),
+      );
+}
+
+/// Сообщение об ошибке с иконкой.
+class ErrorText extends StatelessWidget {
+  const ErrorText(this.text, {super.key});
+  final String text;
+  @override
+  Widget build(BuildContext context) {
+    final p = context.kid;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 10),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Icon(Icons.error_outline_rounded, color: p.danger, size: 20),
+        const SizedBox(width: 8),
+        Expanded(child: Text(text, style: TextStyle(color: p.danger, fontSize: 15, fontWeight: FontWeight.w600))),
+      ]),
+    );
+  }
+}
+
+/// Пустое состояние списка.
+class EmptyState extends StatelessWidget {
+  const EmptyState({super.key, required this.icon, required this.title, this.text, this.tone = Tone.ok, this.action});
+  final IconData icon;
+  final String title;
+  final String? text;
+  final Tone tone;
+  final Widget? action;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.kid;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 40),
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        ToneIcon(icon, tone: tone, size: 72),
+        const SizedBox(height: 18),
+        Text(title, textAlign: TextAlign.center, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
+        if (text != null) ...[
+          const SizedBox(height: 8),
+          Text(text!, textAlign: TextAlign.center, style: TextStyle(fontSize: 15, height: 1.45, color: p.muted)),
+        ],
+        if (action != null) ...[const SizedBox(height: 20), action!],
+      ]),
+    );
+  }
+}
+
 /// Цветовой тон для статусов и иконок (как .tone-* на сайте).
 enum Tone { brand, ok, danger, warn, accent, muted }
 

@@ -70,39 +70,42 @@ class _VerifyEmailScreenState extends State<VerifyEmailScreen> {
   Widget build(BuildContext context) {
     final email = FirebaseAuth.instance.currentUser?.email ?? '';
     return Scaffold(
-      appBar: AppBar(title: const Text('Подтвердите email')),
+      appBar: AppBar(),
       body: ListView(
-        padding: const EdgeInsets.all(24),
+        padding: const EdgeInsets.fromLTRB(24, 0, 24, 32),
         children: [
-          StatusBanner(
-            icon: Icons.mark_email_unread,
-            title: 'Нужно подтвердить почту',
-            subtitle: 'Мы отправили письмо на $email. Откройте ссылку в письме.',
-            color: Colors.orange,
+          PageHero(
+            icon: Icons.mark_email_unread_rounded,
+            tone: Tone.accent,
+            title: 'Подтвердите почту',
+            subtitle: 'Мы отправили письмо на $email. Откройте ссылку в письме и вернитесь сюда.',
           ),
-          const SizedBox(height: 24),
+          const SizedBox(height: 28),
           BigButton(
-            label: 'Я подтвердил(а)',
-            icon: Icons.check,
+            label: _busy ? 'Проверяем…' : 'Я подтвердил(а)',
+            icon: Icons.check_rounded,
             onPressed: _busy ? null : _check,
           ),
           const SizedBox(height: 12),
           BigButton(
             label: _cooldown > 0 ? 'Повторно через $_cooldown с' : 'Отправить письмо ещё раз',
+            icon: Icons.refresh_rounded,
             outlined: true,
             onPressed: _cooldown > 0 ? null : _resend,
           ),
-          const SizedBox(height: 12),
-          BigButton(
-            label: 'Выйти',
-            outlined: true,
-            onPressed: () => FirebaseAuth.instance.signOut(),
+          const SizedBox(height: 4),
+          Center(
+            child: TextButton.icon(
+              onPressed: () => FirebaseAuth.instance.signOut(),
+              icon: const Icon(Icons.logout_rounded),
+              label: const Text('Выйти'),
+            ),
           ),
           const SizedBox(height: 16),
-          const Text(
-            'Это нужно, чтобы чужой человек не смог зарегистрироваться на вашу почту '
-            'и привязать к себе телефон ребёнка.',
-            style: TextStyle(fontSize: 14),
+          const InfoNote(
+            icon: Icons.shield_outlined,
+            text: 'Это нужно, чтобы чужой человек не смог зарегистрироваться на вашу почту '
+                'и привязать к себе телефон ребёнка. Письма нет? Проверьте папку «Спам».',
           ),
         ],
       ),

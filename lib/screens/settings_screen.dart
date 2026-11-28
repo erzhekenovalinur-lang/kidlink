@@ -2,6 +2,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
 import '../core/errors.dart';
+import '../core/theme.dart';
 import '../core/ui.dart';
 import '../services/child_controller.dart';
 import '../services/repo.dart';
@@ -76,32 +77,71 @@ class SettingsScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.kid;
     final user = FirebaseAuth.instance.currentUser;
     return Scaffold(
       appBar: AppBar(title: const Text('Настройки')),
       body: ListView(
-        padding: const EdgeInsets.all(20),
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 32),
         children: [
-          ListTile(
-            leading: const Icon(Icons.person),
-            title: Text(_isChild ? 'Телефон ребёнка' : (user?.email ?? 'Родитель')),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(18),
+              child: Row(children: [
+                ToneIcon(_isChild ? Icons.child_care_rounded : Icons.person_rounded,
+                    tone: _isChild ? Tone.accent : Tone.brand, size: 56),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(_isChild ? 'Телефон ребёнка' : 'Аккаунт родителя',
+                        style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w800)),
+                    Text(_isChild ? 'Без регистрации, привязан к родителю' : (user?.email ?? ''),
+                        overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 14, color: p.muted)),
+                  ]),
+                ),
+              ]),
+            ),
           ),
-          const Divider(),
-          const ListTile(
-            leading: Icon(Icons.privacy_tip),
-            title: Text('Приватность'),
-            subtitle: Text(
-                'Звук не записывается и не хранится. Мониторинг звуков анализирует звук только '
-                'на телефоне ребёнка, родителю уходит название события и время (хранится 30 дней). '
-                'При живом прослушивании звук идёт напрямую между телефонами; на сервер на время '
-                'сеанса попадают технические данные соединения (сетевые адреса), после сеанса они '
-                'удаляются. Остаются время и статус сеанса.'),
+          const SizedBox(height: 14),
+          SectionCard(
+            title: 'Приватность',
+            icon: Icons.lock_rounded,
+            tone: Tone.ok,
+            children: [
+              for (final t in const [
+                'Звук не записывается и не хранится.',
+                'Мониторинг звуков анализирует звук только на телефоне ребёнка, родителю уходит название события и время (хранится 30 дней).',
+                'При живом прослушивании звук идёт напрямую между телефонами; на сервер на время сеанса попадают '
+                    'технические данные соединения (сетевые адреса), после сеанса они удаляются. Остаются время и статус сеанса.',
+              ])
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Icon(Icons.check_circle_rounded, size: 20, color: p.ok),
+                    const SizedBox(width: 10),
+                    Expanded(child: Text(t, style: const TextStyle(fontSize: 14, height: 1.45))),
+                  ]),
+                ),
+            ],
           ),
-          const Divider(),
-          const SizedBox(height: 16),
-          BigButton(label: 'Выйти', outlined: true, onPressed: () => _signOut(context)),
-          const SizedBox(height: 16),
-          BigButton(label: 'Удалить аккаунт', danger: true, onPressed: () => _delete(context)),
+          const SizedBox(height: 14),
+          BigButton(label: 'Выйти', icon: Icons.logout_rounded, outlined: true, onPressed: () => _signOut(context)),
+          const SizedBox(height: 24),
+          Container(
+            padding: const EdgeInsets.all(18),
+            decoration: BoxDecoration(
+              color: p.dangerSoft,
+              borderRadius: BorderRadius.circular(22),
+            ),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Text('Удалить аккаунт', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: p.danger)),
+              const SizedBox(height: 6),
+              const Text('Будут удалены привязки, история и данные устройства. Это нельзя отменить.',
+                  style: TextStyle(fontSize: 14, height: 1.4)),
+              const SizedBox(height: 14),
+              BigButton(label: 'Удалить аккаунт', icon: Icons.delete_outline_rounded, danger: true, onPressed: () => _delete(context)),
+            ]),
+          ),
         ],
       ),
     );

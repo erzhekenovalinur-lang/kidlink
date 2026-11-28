@@ -1,6 +1,7 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
+import '../core/theme.dart';
 import '../core/ui.dart';
 
 /// Экран «Регистрация» (и вход) родителя.
@@ -83,52 +84,102 @@ class _ParentAuthScreenState extends State<ParentAuthScreen> {
     }
   }
 
+  Widget _segment(String label, bool selected, VoidCallback onTap) {
+    final p = context.kid;
+    return Expanded(
+      child: Semantics(
+        selected: selected,
+        button: true,
+        child: GestureDetector(
+          onTap: _busy ? null : onTap,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 200),
+            height: 46,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: selected ? p.surface : Colors.transparent,
+              borderRadius: BorderRadius.circular(999),
+              boxShadow: selected ? [BoxShadow(color: Colors.black.withValues(alpha: .06), blurRadius: 8, offset: const Offset(0, 2))] : null,
+            ),
+            child: Text(label,
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: selected ? p.fg : p.muted)),
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final p = context.kid;
     return Scaffold(
-      appBar: AppBar(title: Text(_register ? 'Регистрация' : 'Вход')),
-      body: ListView(
-        padding: const EdgeInsets.all(24),
-        children: [
-          TextField(
-            controller: _email,
-            keyboardType: TextInputType.emailAddress,
-            autofillHints: const [AutofillHints.email],
-            decoration: const InputDecoration(labelText: 'Email'),
-          ),
-          const SizedBox(height: 16),
-          TextField(
-            controller: _pass,
-            obscureText: true,
-            decoration: const InputDecoration(labelText: 'Пароль'),
-          ),
-          const SizedBox(height: 16),
-          if (_register)
-            CheckboxListTile(
-              contentPadding: EdgeInsets.zero,
-              value: _agree,
-              onChanged: (v) => setState(() => _agree = v ?? false),
-              title: const Text(
-                  'Я законный представитель ребёнка и понимаю: сеанс возможен только с согласия, звук не записывается.'),
+      appBar: AppBar(),
+      body: AutofillGroup(
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(24, 0, 24, 32),
+          children: [
+            PageHero(
+              icon: Icons.person_rounded,
+              title: _register ? 'Аккаунт родителя' : 'С возвращением',
+              subtitle: _register
+                  ? 'Регистрация занимает минуту. Потом привяжете телефон ребёнка по коду.'
+                  : 'Войдите, чтобы видеть события и статус телефона ребёнка.',
+              center: false,
             ),
-          if (_error != null)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 8),
-              child: Text(_error!,
-                  style: TextStyle(
-                      color: Theme.of(context).colorScheme.error, fontSize: 16)),
+            const SizedBox(height: 24),
+            Container(
+              padding: const EdgeInsets.all(4),
+              decoration: BoxDecoration(color: p.surface2, borderRadius: BorderRadius.circular(999)),
+              child: Row(children: [
+                _segment('Регистрация', _register, () => setState(() { _register = true; _error = null; })),
+                _segment('Вход', !_register, () => setState(() { _register = false; _error = null; })),
+              ]),
             ),
-          const SizedBox(height: 8),
-          BigButton(
-            label: _register ? 'Зарегистрироваться' : 'Войти',
-            onPressed: _busy ? null : _submit,
-          ),
-          const SizedBox(height: 12),
-          TextButton(
-            onPressed: _busy ? null : () => setState(() => _register = !_register),
-            child: Text(_register ? 'Уже есть аккаунт? Войти' : 'Нет аккаунта? Зарегистрироваться'),
-          ),
-        ],
+            const SizedBox(height: 24),
+            TextField(
+              controller: _email,
+              keyboardType: TextInputType.emailAddress,
+              autofillHints: const [AutofillHints.email],
+              textInputAction: TextInputAction.next,
+              decoration: const InputDecoration(labelText: 'Email', prefixIcon: Icon(Icons.mail_outline_rounded)),
+            ),
+            const SizedBox(height: 14),
+            TextField(
+              controller: _pass,
+              obscureText: true,
+              autofillHints: [_register ? AutofillHints.newPassword : AutofillHints.password],
+              onSubmitted: (_) => _busy ? null : _submit(),
+              decoration: InputDecoration(
+                labelText: 'Пароль',
+                prefixIcon: const Icon(Icons.lock_outline_rounded),
+                helperText: _register ? 'Минимум 6 символов' : null,
+              ),
+            ),
+            const SizedBox(height: 12),
+            if (_register)
+              Material(
+                color: p.surface2,
+                borderRadius: BorderRadius.circular(18),
+                child: CheckboxListTile(
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+                  controlAffinity: ListTileControlAffinity.leading,
+                  value: _agree,
+                  activeColor: p.brand,
+                  onChanged: (v) => setState(() => _agree = v ?? false),
+                  title: const Text(
+                      'Я законный представитель ребёнка и понимаю: сеанс возможен только с согласия, звук не записывается.',
+                      style: TextStyle(fontSize: 14, height: 1.4)),
+                ),
+              ),
+            if (_error != null) ErrorText(_error!),
+            const SizedBox(height: 16),
+            BigButton(
+              label: _busy ? 'Подождите…' : (_register ? 'Создать аккаунт' : 'Войти'),
+              icon: _register ? Icons.arrow_forward_rounded : Icons.login_rounded,
+              onPressed: _busy ? null : _submit,
+            ),
+          ],
+        ),
       ),
     );
   }

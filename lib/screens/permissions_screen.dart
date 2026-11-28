@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:permission_handler/permission_handler.dart';
 
 import '../core/native.dart';
+import '../core/theme.dart';
 import '../core/ui.dart';
 
 /// Экран «Разрешения».
@@ -52,68 +53,63 @@ class _PermissionsScreenState extends State<PermissionsScreen>
     await _refresh();
   }
 
-  Widget _row(String title, String why, PermissionStatus? s, Permission p) {
+  Widget _row(String title, IconData icon, String why, PermissionStatus? s, Permission perm) {
+    final p = context.kid;
     final ok = s?.isGranted ?? false;
-    return Card(
-      margin: const EdgeInsets.only(bottom: 16),
-      child: Padding(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(children: [
-              Icon(ok ? Icons.check_circle : Icons.error_outline,
-                  color: ok ? Colors.green : Colors.orange, size: 32),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Text(title,
-                    style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
-              ),
-            ]),
-            const SizedBox(height: 8),
-            Text(why, style: const TextStyle(fontSize: 16)),
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 14),
+      child: SectionCard(
+        title: title,
+        icon: icon,
+        tone: ok ? Tone.ok : Tone.warn,
+        trailing: StatusPill(text: ok ? 'Разрешено' : 'Нужно', tone: ok ? Tone.ok : Tone.warn),
+        children: [
+          Text(why, style: TextStyle(fontSize: 15, height: 1.45, color: p.muted)),
+          if (!ok) ...[
             const SizedBox(height: 16),
-            if (!ok) BigButton(label: 'Разрешить', onPressed: () => _ask(p)),
+            BigButton(label: 'Разрешить', icon: Icons.check_rounded, onPressed: () => _ask(perm)),
           ],
-        ),
+        ],
       ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
+    final p = context.kid;
+    final allOk = (_mic?.isGranted ?? false) && (_notif?.isGranted ?? false);
     return Scaffold(
       appBar: AppBar(title: const Text('Разрешения')),
       body: ListView(
-        padding: const EdgeInsets.all(20),
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 32),
         children: [
-          _row('Микрофон', 'Нужен для мониторинга звуков (анализ на телефоне) и для сеанса прослушивания, который вы приняли.', _mic, Permission.microphone),
-          _row('Уведомления', 'Обязательны: по постоянному уведомлению видно, что микрофон включён. Без этого разрешения режимы с микрофоном не запускаются.', _notif, Permission.notification),
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(20),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text('Работа в фоне',
-                      style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
-                  const SizedBox(height: 8),
-                  const Text(
-                      'Чтобы Android не выключал приложение, разрешите ему работать без ограничений батареи. На Xiaomi, Huawei, Samsung и др. ещё включите автозапуск в настройках телефона.',
-                      style: TextStyle(fontSize: 16)),
-                  const SizedBox(height: 16),
-                  BigButton(
-                      label: 'Настройки батареи',
-                      outlined: true,
-                      onPressed: Native.openBatterySettings),
-                  const SizedBox(height: 12),
-                  BigButton(
-                      label: 'Настройки приложения',
-                      outlined: true,
-                      onPressed: openAppSettings),
-                ],
-              ),
-            ),
+          InfoNote(
+            icon: allOk ? Icons.verified_user_rounded : Icons.info_outline_rounded,
+            tone: allOk ? Tone.ok : Tone.brand,
+            text: allOk
+                ? 'Всё готово: можно включать мониторинг. Микрофон работает только пока режим включён.'
+                : 'KidLink просит только то, без чего не может работать честно и видимо.',
+          ),
+          const SizedBox(height: 14),
+          _row('Микрофон', Icons.mic_rounded,
+              'Нужен для мониторинга звуков (анализ на телефоне) и для сеанса прослушивания, который вы приняли.',
+              _mic, Permission.microphone),
+          _row('Уведомления', Icons.notifications_rounded,
+              'Обязательны: по постоянному уведомлению видно, что микрофон включён. Без этого разрешения режимы с микрофоном не запускаются.',
+              _notif, Permission.notification),
+          SectionCard(
+            title: 'Работа в фоне',
+            icon: Icons.battery_charging_full_rounded,
+            tone: Tone.brand,
+            children: [
+              Text(
+                  'Чтобы Android не выключал приложение, разрешите ему работать без ограничений батареи. На Xiaomi, Huawei, Samsung и др. ещё включите автозапуск в настройках телефона.',
+                  style: TextStyle(fontSize: 15, height: 1.45, color: p.muted)),
+              const SizedBox(height: 16),
+              BigButton(label: 'Настройки батареи', icon: Icons.battery_std_rounded, outlined: true, onPressed: Native.openBatterySettings),
+              const SizedBox(height: 12),
+              BigButton(label: 'Настройки приложения', icon: Icons.tune_rounded, outlined: true, onPressed: openAppSettings),
+            ],
           ),
         ],
       ),

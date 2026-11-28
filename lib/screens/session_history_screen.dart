@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../core/theme.dart';
 import '../core/ui.dart';
 import '../services/repo.dart';
 
@@ -29,35 +30,80 @@ class _SessionHistoryScreenState extends State<SessionHistoryScreen> {
     }
   }
 
+  (IconData, Tone) _look(SessionRecord r) {
+    if (r.status == 'declined') return (Icons.block_rounded, Tone.warn);
+    if (r.status == 'requested' || r.endReason == 'timeout') return (Icons.hourglass_disabled_rounded, Tone.muted);
+    if (r.status == 'ended') {
+      if (r.endReason == 'error' || (r.endReason ?? '').startsWith('connection') || (r.endReason ?? '').startsWith('mic')) {
+        return (Icons.sync_problem_rounded, Tone.danger);
+      }
+      // Нейтрально: без поля acceptedAt не отличить отменённый запрос от состоявшегося сеанса.
+      return (Icons.call_end_rounded, Tone.brand);
+    }
+    return (Icons.help_outline_rounded, Tone.muted);
+  }
+
   @override
   Widget build(BuildContext context) {
+    final p = context.kid;
     return Scaffold(
       appBar: AppBar(title: const Text('История подключений')),
       body: StreamBuilder<List<SessionRecord>>(
         stream: _s,
         builder: (context, snap) {
-          if (snap.hasError) return Center(child: Text('Ошибка: ${snap.error}'));
+          if (snap.hasError) return Padding(padding: const EdgeInsets.all(24), child: ErrorText('Ошибка: ${snap.error}'));
           if (!snap.hasData) return const Center(child: CircularProgressIndicator());
           final list = snap.data!;
           if (list.isEmpty) {
-            return const Center(child: Text('Пока пусто', style: TextStyle(fontSize: 18)));
+            return const EmptyState(
+              icon: Icons.history_rounded,
+              tone: Tone.muted,
+              title: 'Пока пусто',
+              text: 'Здесь появятся запросы на живой звук: когда, кому и чем закончились. Звук не хранится.',
+            );
           }
-          return ListView.separated(
-            padding: const EdgeInsets.all(16),
-            itemCount: list.length,
-            separatorBuilder: (_, _) => const Divider(),
-            itemBuilder: (context, i) {
-              final r = list[i];
-              final dur = (r.createdAt != null && r.endedAt != null)
-                  ? fmtDuration(r.endedAt!.difference(r.createdAt!).inSeconds)
-                  : null;
-              return ListTile(
-                title: Text(r.childName, style: const TextStyle(fontSize: 18)),
-                subtitle: Text(
-                    '${r.createdAt != null ? fmtDateTime(r.createdAt!) : '…'} · ${_outcome(r)}'),
-                trailing: dur == null ? null : Text(dur),
-              );
-            },
+          final children = <Widget>[];
+          String? day;
+          for (final r in list) {
+            final d = dayLabel(r.createdAt);
+            if (d != day) {
+              children.add(GroupLabel(d));
+              day = d;
+            }
+            final dur = (r.createdAt != null && r.endedAt != null)
+                ? fmtDuration(r.endedAt!.difference(r.createdAt!).inSeconds)
+                : null;
+            final (icon, tone) = _look(r);
+            children.add(Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(14),
+                  child: Row(children: [
+                    ToneIcon(icon, tone: tone, size: 46),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Text(r.childName, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
+                        Text(_outcome(r), style: TextStyle(fontSize: 14, color: p.muted)),
+                      ]),
+                    ),
+                    Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                      Text(r.createdAt != null ? fmtTime(r.createdAt!) : '…', style: TextStyle(fontSize: 14, color: p.muted)),
+                      if (dur != null) Text(dur, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+                    ]),
+                  ]),
+                ),
+              ),
+            ));
+          }
+          return ListView(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 32),
+            children: [
+              Text('Хранятся только время и результат запроса. Звук не записывается.',
+                  style: TextStyle(fontSize: 14, color: p.muted)),
+              ...children,
+            ],
           );
         },
       ),

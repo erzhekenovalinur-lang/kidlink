@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Цвета бренда для иконки и экрана загрузки. Совпадают с lib/core/theme.dart и web/src/app/globals.css. -->
+<resources>
+    <color name="kidlink_brand">#1F7A6D</color>
+    <color name="kidlink_bg">#FBF7F2</color>
+    <color name="kidlink_bg_dark">#0F1716</color>
+    <color name="ic_launcher_background">#1F7A6D</color>
+</resources>

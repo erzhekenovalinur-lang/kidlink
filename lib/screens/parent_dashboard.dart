@@ -1,6 +1,8 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 
+import '../core/event_tile.dart';
+import '../core/theme.dart';
 import '../core/ui.dart';
 import '../services/repo.dart';
 import 'audio_monitor_screen.dart';
@@ -8,6 +10,11 @@ import 'device_connection_screen.dart';
 import 'events_screen.dart';
 import 'session_history_screen.dart';
 import 'settings_screen.dart';
+
+String _greeting() {
+  final h = DateTime.now().hour;
+  return h < 5 ? 'Доброй ночи' : h < 12 ? 'Доброе утро' : h < 18 ? 'Добрый день' : 'Добрый вечер';
+}
 
 class ParentDashboard extends StatefulWidget {
   const ParentDashboard({super.key});
@@ -18,15 +25,16 @@ class ParentDashboard extends StatefulWidget {
 
 class _ParentDashboardState extends State<ParentDashboard> {
   late final Stream<List<Link>> _links = Repo.parentLinks();
+  late final Stream<List<EventRecord>> _events = Repo.parentEvents();
 
-  void _push(Widget w) =>
-      Navigator.push(context, MaterialPageRoute(builder: (_) => w));
+  void _push(Widget w) => Navigator.push(context, MaterialPageRoute(builder: (_) => w));
 
   @override
   Widget build(BuildContext context) {
+    final p = context.kid;
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Родитель'),
+        title: const Text('KidLink'),
         actions: [
           StreamBuilder<int>(
             stream: Repo.unseenEventCount(),
@@ -36,8 +44,9 @@ class _ParentDashboardState extends State<ParentDashboard> {
                 tooltip: 'События',
                 icon: Badge(
                   isLabelVisible: n > 0,
+                  backgroundColor: p.accent,
                   label: Text(n >= 50 ? '50+' : '$n'),
-                  child: const Icon(Icons.notifications),
+                  child: const Icon(Icons.notifications_rounded),
                 ),
                 onPressed: () => _push(const EventsScreen()),
               );
@@ -45,49 +54,77 @@ class _ParentDashboardState extends State<ParentDashboard> {
           ),
           IconButton(
             tooltip: 'История подключений',
-            icon: const Icon(Icons.history),
+            icon: const Icon(Icons.history_rounded),
             onPressed: () => _push(const SessionHistoryScreen()),
           ),
           IconButton(
             tooltip: 'Настройки',
-            icon: const Icon(Icons.settings),
+            icon: const Icon(Icons.settings_rounded),
             onPressed: () => _push(const SettingsScreen()),
           ),
+          const SizedBox(width: 4),
         ],
       ),
       body: StreamBuilder<List<Link>>(
         stream: _links,
         builder: (context, snap) {
           if (snap.hasError) {
-            return Center(child: Text('Ошибка: ${snap.error}'));
+            return Center(child: Padding(padding: const EdgeInsets.all(24), child: ErrorText('Ошибка: ${snap.error}')));
           }
-          if (!snap.hasData) {
-            return const Center(child: CircularProgressIndicator());
-          }
+          if (!snap.hasData) return const Center(child: CircularProgressIndicator());
           final links = snap.data!;
+          final names = {for (final l in links) l.childUid: l.childName};
           return ListView(
-            padding: const EdgeInsets.all(20),
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 32),
             children: [
+              Text('${_greeting()}!', style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w800)),
+              const SizedBox(height: 4),
+              Text('Здесь видно, включён ли мониторинг и что услышала нейросеть.',
+                  style: TextStyle(fontSize: 15, color: p.muted)),
+              const SizedBox(height: 18),
               if (links.isEmpty)
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 24),
-                  child: Text(
-                    'Пока нет подключённых детей. Нажмите «Добавить ребёнка» и введите код на телефоне ребёнка.',
-                    style: TextStyle(fontSize: 18),
+                Card(
+                  child: EmptyState(
+                    icon: Icons.phone_android_rounded,
+                    tone: Tone.brand,
+                    title: 'Привяжите телефон ребёнка',
+                    text: 'Это займёт пару минут. Вы получите одноразовый код и введёте его '
+                        'в приложении KidLink на телефоне ребёнка.',
+                    action: FilledButton.icon(
+                      onPressed: () => _push(const DeviceConnectionScreen()),
+                      icon: const Icon(Icons.add_rounded),
+                      label: const Text('Добавить ребёнка'),
+                    ),
                   ),
                 ),
               for (final l in links) _ChildCard(link: l),
-              const SizedBox(height: 12),
-              BigButton(
-                label: 'Добавить ребёнка',
-                icon: Icons.add,
-                onPressed: () => _push(const DeviceConnectionScreen()),
+              if (links.isNotEmpty)
+                OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(56)),
+                  onPressed: () => _push(const DeviceConnectionScreen()),
+                  icon: const Icon(Icons.add_rounded),
+                  label: const Text('Добавить ребёнка'),
+                ),
+              StreamBuilder<List<EventRecord>>(
+                stream: _events,
+                builder: (context, es) {
+                  final list = es.data ?? const <EventRecord>[];
+                  if (list.isEmpty) return const SizedBox.shrink();
+                  return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                    Row(children: [
+                      const Expanded(child: GroupLabel('Последние события')),
+                      TextButton(onPressed: () => _push(const EventsScreen()), child: const Text('Все')),
+                    ]),
+                    for (final e in list.take(3))
+                      EventTile(e: e, childName: links.length > 1 ? names[e.childUid] : null),
+                  ]);
+                },
               ),
-              const SizedBox(height: 20),
-              const Text(
-                'Ребёнок получит запрос и сам решит, принять его или отклонить. '
-                'Во время сеанса на его телефоне виден индикатор микрофона.',
-                style: TextStyle(fontSize: 15),
+              const SizedBox(height: 16),
+              const InfoNote(
+                text: 'Ребёнок получит запрос и сам решит, принять его или отклонить. '
+                    'Во время сеанса на его телефоне виден индикатор микрофона. '
+                    'KidLink помогает, но не заменяет присмотр и может ошибаться.',
               ),
             ],
           );
@@ -106,8 +143,7 @@ class _ChildCard extends StatefulWidget {
 }
 
 class _ChildCardState extends State<_ChildCard> {
-  late final Stream<DocumentSnapshot<Map<String, dynamic>>> _dev =
-      Repo.deviceStream(widget.link.childUid);
+  late final Stream<DocumentSnapshot<Map<String, dynamic>>> _dev = Repo.deviceStream(widget.link.childUid);
 
   Future<void> _unlink() async {
     final ok = await showDialog<bool>(
@@ -118,7 +154,11 @@ class _ChildCardState extends State<_ChildCard> {
             'События этого телефона тоже будут удалены.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Отмена')),
-          FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Отвязать')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: context.kid.danger),
+            onPressed: () => Navigator.pop(c, true),
+            child: const Text('Отвязать'),
+          ),
         ],
       ),
     );
@@ -133,71 +173,87 @@ class _ChildCardState extends State<_ChildCard> {
 
   @override
   Widget build(BuildContext context) {
-    return Card(
-      margin: const EdgeInsets.only(bottom: 16),
-      child: Padding(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                const Icon(Icons.child_care, size: 36),
-                const SizedBox(width: 12),
+    final p = context.kid;
+    final name = widget.link.childName;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 14),
+      child: Card(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(18, 16, 8, 18),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(children: [
+                Container(
+                  width: 52,
+                  height: 52,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(color: p.accentSoft, borderRadius: BorderRadius.circular(17)),
+                  child: Text(name.isEmpty ? '?' : name.characters.first.toUpperCase(),
+                      style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: p.accent)),
+                ),
+                const SizedBox(width: 14),
                 Expanded(
-                  child: Text(widget.link.childName,
-                      style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w700)),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(name, maxLines: 1, overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 21, fontWeight: FontWeight.w800)),
+                    Text('Телефон ребёнка', style: TextStyle(fontSize: 13, color: p.muted)),
+                  ]),
                 ),
                 PopupMenuButton<String>(
+                  tooltip: 'Ещё',
                   onSelected: (_) => _unlink(),
                   itemBuilder: (_) => const [
                     PopupMenuItem(value: 'unlink', child: Text('Отвязать устройство')),
                   ],
                 ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
-              stream: _dev,
-              builder: (context, snap) {
-                final m = snap.data?.data();
-                final ts = m?['lastSeen'];
-                final seen = ts is Timestamp ? ts.toDate() : null;
-                // Телефон отмечается раз в минуту; запас на задержки сети.
-                final fresh = seen != null &&
-                    DateTime.now().difference(seen).inSeconds < 150;
-                final isReady = m?['ready'] == true && fresh;
-                final inSession = m?['inSession'] == true && fresh;
-                final monitoring = m?['monitoring'] == true && fresh;
-                final text = inSession
-                    ? 'Сейчас идёт сеанс'
-                    : monitoring
-                        ? 'Мониторинг звуков включён'
-                        : isReady
-                            ? 'Телефон готов к сеансу'
-                            : seen != null
-                                ? 'Ничего не включено (был на связи ${fmtDateTime(seen)})'
-                                : 'Нет данных об устройстве';
-                return Row(
-                  children: [
-                    Icon(Icons.circle,
-                        size: 14, color: isReady || inSession || monitoring ? Colors.green : Colors.grey),
-                    const SizedBox(width: 8),
-                    Expanded(child: Text(text, style: const TextStyle(fontSize: 16))),
-                  ],
-                );
-              },
-            ),
-            const SizedBox(height: 16),
-            BigButton(
-              label: 'Слушать',
-              icon: Icons.hearing,
-              onPressed: () => Navigator.push(
-                context,
-                MaterialPageRoute(builder: (_) => AudioMonitorScreen(link: widget.link)),
+              ]),
+              const SizedBox(height: 14),
+              Padding(
+                padding: const EdgeInsets.only(right: 10),
+                child: StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+                  stream: _dev,
+                  builder: (context, snap) {
+                    final m = snap.data?.data();
+                    final ts = m?['lastSeen'];
+                    final seen = ts is Timestamp ? ts.toDate() : null;
+                    // Телефон отмечается раз в минуту; запас на задержки сети.
+                    final fresh = seen != null && DateTime.now().difference(seen).inSeconds < 150;
+                    final isReady = m?['ready'] == true && fresh;
+                    final inSession = m?['inSession'] == true && fresh;
+                    final monitoring = m?['monitoring'] == true && fresh;
+                    final (text, tone, live) = inSession
+                        ? ('Сейчас идёт сеанс', Tone.warn, true)
+                        : monitoring
+                            ? ('Мониторинг звуков включён', Tone.ok, true)
+                            : isReady
+                                ? ('Телефон готов к сеансу', Tone.brand, false)
+                                : ('Ничего не включено', Tone.muted, false);
+                    final hint = seen != null
+                        ? 'Был на связи ${fmtDateTime(seen)}'
+                        : 'Нет данных об устройстве';
+                    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      StatusPill(text: text, tone: tone, live: live),
+                      const SizedBox(height: 8),
+                      Text(hint, style: TextStyle(fontSize: 13, color: p.muted)),
+                    ]);
+                  },
+                ),
               ),
-            ),
-          ],
+              const SizedBox(height: 16),
+              Padding(
+                padding: const EdgeInsets.only(right: 10),
+                child: BigButton(
+                  label: 'Слушать',
+                  icon: Icons.hearing_rounded,
+                  onPressed: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(builder: (_) => AudioMonitorScreen(link: widget.link)),
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

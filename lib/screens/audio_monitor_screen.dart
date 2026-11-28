@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../core/config.dart';
 import '../core/errors.dart';
+import '../core/theme.dart';
 import '../core/ui.dart';
 import '../services/repo.dart';
 import '../services/webrtc_session.dart';
@@ -148,43 +149,78 @@ class _AudioMonitorScreenState extends State<AudioMonitorScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.kid;
     final b = _banner();
     final connected = _audio?.connection.value == 'connected';
+    final live = connected && !_finished;
+    final waiting = !_finished && !connected;
+    final ringColor = live ? p.ok : (_finished ? p.muted : p.brand);
     return Scaffold(
       appBar: AppBar(title: Text(widget.link.childName)),
       body: ListView(
-        padding: const EdgeInsets.all(24),
+        padding: const EdgeInsets.fromLTRB(24, 8, 24, 32),
         children: [
-          StatusBanner(icon: b.icon, title: b.title, subtitle: b.sub, color: b.color),
-          const SizedBox(height: 24),
-          if (connected && !_finished) ...[
+          Center(
+            child: SizedBox(
+              width: 200,
+              height: 200,
+              child: Stack(alignment: Alignment.center, children: [
+                Container(
+                  decoration: BoxDecoration(shape: BoxShape.circle, color: ringColor.withValues(alpha: .10)),
+                ),
+                Container(
+                  width: 150,
+                  height: 150,
+                  decoration: BoxDecoration(shape: BoxShape.circle, color: ringColor.withValues(alpha: .18)),
+                ),
+                if (waiting)
+                  SizedBox(width: 150, height: 150, child: CircularProgressIndicator(strokeWidth: 3, color: ringColor)),
+                Container(
+                  width: 104,
+                  height: 104,
+                  decoration: BoxDecoration(shape: BoxShape.circle, color: p.surface),
+                  child: Icon(b.icon, size: 48, color: ringColor),
+                ),
+                if (live) Positioned(top: 34, right: 34, child: PulseDot(color: p.ok, size: 14)),
+              ]),
+            ),
+          ),
+          const SizedBox(height: 16),
+          if (live)
             Center(
               child: Text(fmtDuration(_seconds),
-                  style: const TextStyle(fontSize: 48, fontWeight: FontWeight.w300)),
+                  style: const TextStyle(fontSize: 44, fontWeight: FontWeight.w300, fontFeatures: [FontFeature.tabularFigures()])),
             ),
-            SwitchListTile(
-              value: _speaker,
-              title: const Text('Громкая связь', style: TextStyle(fontSize: 18)),
-              onChanged: (v) {
-                setState(() => _speaker = v);
-                _audio?.setSpeaker(v);
-              },
+          const SizedBox(height: 16),
+          StatusBanner(icon: b.icon, title: b.title, subtitle: b.sub, color: b.color, live: live),
+          const SizedBox(height: 16),
+          if (live) ...[
+            Card(
+              child: SwitchListTile(
+                value: _speaker,
+                secondary: Icon(_speaker ? Icons.volume_up_rounded : Icons.hearing_rounded, color: p.brand),
+                title: const Text('Громкая связь', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+                onChanged: (v) {
+                  setState(() => _speaker = v);
+                  _audio?.setSpeaker(v);
+                },
+              ),
             ),
             const SizedBox(height: 16),
           ],
           if (!_finished)
             BigButton(
               label: _status == 'requested' ? 'Отменить запрос' : 'Остановить прослушивание',
-              icon: Icons.stop,
+              icon: Icons.stop_rounded,
               danger: true,
               onPressed: _stop,
             )
           else
-            BigButton(label: 'Назад', onPressed: () => Navigator.pop(context)),
-          const SizedBox(height: 24),
-          const Text(
-            'Звук не записывается и не сохраняется. Сеанс можно остановить в любой момент.',
-            style: TextStyle(fontSize: 14),
+            BigButton(label: 'Назад', icon: Icons.arrow_back_rounded, onPressed: () => Navigator.pop(context)),
+          const SizedBox(height: 20),
+          const InfoNote(
+            icon: Icons.lock_outline_rounded,
+            text: 'Звук не записывается и не сохраняется. Сеанс можно остановить в любой момент.',
           ),
         ],
       ),
