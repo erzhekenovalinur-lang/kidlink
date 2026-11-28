@@ -250,12 +250,15 @@ class SoundMonitorService : Service() {
                     silentSteps++
                     if (silentSteps >= 20 && !silenceReported) {
                         silenceReported = true
-                        MonitorBus.emit(mapOf("kind" to "error",
-                            "message" to "Микрофон не отдаёт звук (возможно, его занято другое приложение)."))
+                        MonitorBus.emit(mapOf("kind" to "error", "code" to "silent",
+                            "message" to "Микрофон не отдаёт звук: возможно, он занят другим приложением."))
                     }
                 } else {
                     silentSteps = 0
-                    silenceReported = false
+                    if (silenceReported) {
+                        silenceReported = false
+                        MonitorBus.emit(mapOf("kind" to "error_cleared", "code" to "silent"))
+                    }
                 }
 
                 if (filled < window.size) continue // ждём первое полное окно

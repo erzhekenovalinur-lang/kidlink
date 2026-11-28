@@ -30,7 +30,8 @@ class KidLinkApp extends StatelessWidget {
     return MaterialApp(
       title: 'KidLink',
       debugShowCheckedModeBanner: false,
-      theme: buildTheme(),
+      theme: buildTheme(Brightness.light),
+      darkTheme: buildTheme(Brightness.dark),
       home: const AuthGate(),
     );
   }

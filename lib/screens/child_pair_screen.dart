@@ -2,6 +2,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
 import '../core/errors.dart';
+import '../core/theme.dart';
 import '../core/ui.dart';
 import '../services/repo.dart';
 
@@ -50,33 +51,57 @@ class _ChildPairScreenState extends State<ChildPairScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.kid;
     return Scaffold(
       appBar: AppBar(title: const Text('Привязка к родителю')),
       body: ListView(
-        padding: const EdgeInsets.all(24),
+        padding: const EdgeInsets.fromLTRB(24, 8, 24, 32),
         children: [
-          const Text(
-            'Попросите родителя открыть «Добавить ребёнка» и показать код. Введите его здесь.',
-            style: TextStyle(fontSize: 18),
-          ),
+          const Center(child: ToneIcon(Icons.link_rounded, tone: Tone.brand, size: 88)),
           const SizedBox(height: 24),
+          const Text('Введите код от родителя',
+              textAlign: TextAlign.center, style: TextStyle(fontSize: 26, fontWeight: FontWeight.w800)),
+          const SizedBox(height: 10),
+          Text(
+            'Попросите родителя показать код: на сайте KidLink это «Привязать телефон», '
+            'в приложении — «Добавить ребёнка». Введите код здесь.',
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 17, height: 1.4, color: p.muted),
+          ),
+          const SizedBox(height: 28),
           TextField(
             controller: _code,
             textCapitalization: TextCapitalization.characters,
             maxLength: 8,
             textAlign: TextAlign.center,
-            style: const TextStyle(fontSize: 32, letterSpacing: 6, fontWeight: FontWeight.w700),
-            decoration: const InputDecoration(hintText: 'КОД'),
+            autocorrect: false,
+            enableSuggestions: false,
+            style: const TextStyle(fontSize: 34, letterSpacing: 8, fontWeight: FontWeight.w800, fontFamily: 'monospace'),
+            decoration: InputDecoration(
+              hintText: 'КОД',
+              hintStyle: TextStyle(color: p.muted.withValues(alpha: .5), letterSpacing: 8),
+              contentPadding: const EdgeInsets.symmetric(vertical: 22),
+            ),
           ),
           if (_error != null)
             Padding(
               padding: const EdgeInsets.only(bottom: 12),
-              child: Text(_error!,
-                  style: TextStyle(color: Theme.of(context).colorScheme.error, fontSize: 16)),
+              child: Row(children: [
+                Icon(Icons.error_outline_rounded, color: p.danger, size: 20),
+                const SizedBox(width: 8),
+                Expanded(child: Text(_error!, style: TextStyle(color: p.danger, fontSize: 16, fontWeight: FontWeight.w600))),
+              ]),
             ),
-          BigButton(label: 'Привязать', icon: Icons.link, onPressed: _busy ? null : _claim),
-          const SizedBox(height: 16),
+          const SizedBox(height: 4),
+          BigButton(label: 'Привязать', icon: Icons.link_rounded, onPressed: _busy ? null : _claim),
+          const SizedBox(height: 12),
           BigButton(label: 'Назад', outlined: true, onPressed: _busy ? null : _cancel),
+          const SizedBox(height: 28),
+          const InfoNote(
+            icon: Icons.lock_outline_rounded,
+            text: 'После привязки родитель увидит только события (например, «крик, 16:42»). '
+                'Звук не записывается и не отправляется.',
+          ),
         ],
       ),
     );

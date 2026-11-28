@@ -1,14 +1,28 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import EventItem from '@/components/EventItem';
+import Icon from '@/components/Icon';
 import Shell from '@/components/Shell';
 import { useAuth } from '@/lib/auth';
-import { eventTitle } from '@/lib/eventTypes';
-import { markSeen, watchEvents, type EventRec } from '@/lib/repo';
+import { EVENT_LOOK, EVENT_TITLES, REAL_EVENT_TYPES, eventTitle, type EventType } from '@/lib/eventTypes';
+import { markSeen, watchEvents, watchLinks, type ChildLink, type EventRec } from '@/lib/repo';
+
+function dayLabel(d: Date | null): string {
+  if (!d) return 'Только что';
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  const that = new Date(d); that.setHours(0, 0, 0, 0);
+  const diff = Math.round((today.getTime() - that.getTime()) / 86_400_000);
+  if (diff === 0) return 'Сегодня';
+  if (diff === 1) return 'Вчера';
+  return d.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', weekday: 'long' });
+}
 
 export default function Events() {
   const { user } = useAuth();
   const [events, setEvents] = useState<EventRec[] | null>(null);
+  const [links, setLinks] = useState<ChildLink[]>([]);
+  const [filter, setFilter] = useState<EventType | 'all'>('all');
   const [hideTests, setHideTests] = useState(false);
   const [err, setErr] = useState('');
   const [notif, setNotif] = useState<NotificationPermission | 'unsupported'>('default');
@@ -35,35 +49,68 @@ export default function Events() {
     // emailVerified: после «Я подтвердил(а)» объект user тот же, меняется только флаг.
   }, [user, user?.emailVerified]);
 
-  const list = (events ?? []).filter((e) => !(hideTests && e.isTest));
+  useEffect(() => (user?.emailVerified ? watchLinks(user.uid, setLinks) : undefined), [user, user?.emailVerified]);
+
+  const names = new Map(links.map((l) => [l.childUid, l.childName]));
+  const many = links.length > 1;
+  const list = (events ?? []).filter((e) => !(hideTests && e.isTest) && (filter === 'all' || e.type === filter));
   const unseen = list.filter((e) => !e.seen).map((e) => e.id);
+  const present = useMemo(() => new Set((events ?? []).map((e) => e.type)), [events]);
+
+  const groups: { label: string; items: EventRec[] }[] = [];
+  for (const e of list) {
+    const label = dayLabel(e.createdAt);
+    const g = groups[groups.length - 1];
+    if (g && g.label === label) g.items.push(e); else groups.push({ label, items: [e] });
+  }
 
   return (
-    <Shell title="События">
-      <div className="row">
-        <button className="ghost" disabled={!unseen.length} onClick={() => markSeen(unseen)}>Отметить всё просмотренным</button>
-        <label style={{ margin: 0, fontWeight: 400 }}>
-          <input type="checkbox" style={{ width: 'auto', minHeight: 0, marginRight: 8 }} checked={hideTests} onChange={(e) => setHideTests(e.target.checked)} />
-          Скрыть тестовые
+    <Shell title="События" subtitle="Что услышала нейросеть на телефоне ребёнка. Звука здесь нет: только тип и время."
+      actions={<button className="ghost" disabled={!unseen.length} onClick={() => markSeen(unseen)}><Icon name="check" size={18} />Всё просмотрено</button>}>
+
+      {notif === 'default' && (
+        <div className="card tint" style={{ display: 'flex', gap: 14, alignItems: 'center', flexWrap: 'wrap', marginBottom: 20 }}>
+          <Icon name="bell" size={24} style={{ color: 'var(--brand-strong)' }} />
+          <span style={{ flex: 1, minWidth: 200 }}>Включите уведомления, чтобы узнавать о событиях, пока эта вкладка открыта.</span>
+          <button onClick={async () => setNotif(await Notification.requestPermission())}>Включить</button>
+        </div>
+      )}
+      {notif === 'granted' && <p className="muted small">Уведомления приходят, пока эта вкладка открыта. Push при закрытом сайте появится в тарифе «Семья».</p>}
+
+      <div className="row" role="group" aria-label="Фильтр по типу">
+        <button className="chip" aria-pressed={filter === 'all'} onClick={() => setFilter('all')}>Все</button>
+        {REAL_EVENT_TYPES.filter((t) => present.has(t)).map((t) => (
+          <button key={t} className="chip" aria-pressed={filter === t} onClick={() => setFilter(t)}>
+            <Icon name={EVENT_LOOK[t].icon} size={16} />{EVENT_TITLES[t]}
+          </button>
+        ))}
+        <label className="check" style={{ margin: '0 0 0 auto', alignItems: 'center' }}>
+          <input type="checkbox" checked={hideTests} onChange={(e) => setHideTests(e.target.checked)} />
+          <span className="small">Скрыть тестовые</span>
         </label>
-        {notif === 'default' && <button className="ghost" onClick={async () => setNotif(await Notification.requestPermission())}>Включить уведомления в браузере</button>}
       </div>
-      {notif === 'granted' && <p className="muted">Уведомления приходят, пока эта вкладка открыта. Для работы при закрытом сайте нужен push (см. README, этап «Push»).</p>}
+
       {err && <p className="err" role="alert">{err}</p>}
-      {events === null && !err ? <p>Загрузка…</p> : list.length === 0 ? (
-        <p>Событий пока нет. Это не гарантия безопасности: мониторинг может быть выключен, а модель может ошибиться.</p>
+      {events === null && !err ? <p className="muted">Загрузка…</p> : list.length === 0 ? (
+        <div className="card empty">
+          <div className="ico lg tone-ok"><Icon name="shield" size={28} /></div>
+          <h2>Событий нет</h2>
+          <p className="muted" style={{ maxWidth: 480, margin: '0 auto' }}>
+            Это не гарантия безопасности: мониторинг может быть выключен, а модель может ошибиться.
+            Проверьте статус телефона на главной.
+          </p>
+        </div>
       ) : (
-        <ul className="events" aria-live="polite">
-          {list.map((e) => (
-            <li key={e.id} className={e.seen ? '' : 'unseen'} onClick={() => !e.seen && markSeen([e.id])}>
-              {e.isTest && <span className="badge test">ТЕСТ</span>} {eventTitle(e.type)}
-              <div className="muted">
-                {e.createdAt?.toLocaleString('ru-RU') ?? '…'}
-                {!e.isTest && ` · уверенность ${Math.round(e.confidence * 100)}%${e.label ? ` · класс модели: ${e.label}` : ''}`}
-              </div>
-            </li>
+        <div aria-live="polite">
+          {groups.map((g) => (
+            <section key={g.label}>
+              <div className="day">{g.label}</div>
+              <ul className="feed">
+                {g.items.map((e) => <EventItem key={e.id} e={e} childName={many ? names.get(e.childUid) : undefined} onSeen={() => markSeen([e.id])} />)}
+              </ul>
+            </section>
           ))}
-        </ul>
+        </div>
       )}
     </Shell>
   );

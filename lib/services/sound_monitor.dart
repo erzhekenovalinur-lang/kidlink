@@ -41,6 +41,8 @@ class MonitorController extends ChangeNotifier {
   String? sendError;
 
   String? _parentUid;
+  String? _errorCode; // код ошибки от сервиса, которую он может потом снять ('silent')
+  String? _codedErrorText;
   String _modelVersion = 'unknown';
   bool _starting = false;
   String? _stoppedWhileStarting; // сервис мог остановиться, пока start() ещё не вернулся
@@ -225,7 +227,19 @@ class MonitorController extends ChangeNotifier {
         break;
       case 'error':
         error = (m['message'] as String?) ?? 'Ошибка мониторинга';
+        _errorCode = m['code'] as String?;
+        _codedErrorText = error;
         notifyListeners();
+        break;
+      case 'error_cleared':
+        // Например, микрофон снова отдаёт звук: снимаем только ту ошибку, которую сняли в сервисе,
+        // и только если её не сменила другая.
+        if (_errorCode != null && _errorCode == m['code'] && error == _codedErrorText) {
+          error = null;
+          _errorCode = null;
+          _codedErrorText = null;
+          notifyListeners();
+        }
         break;
     }
   }
