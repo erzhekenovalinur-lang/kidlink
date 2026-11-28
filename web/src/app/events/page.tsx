@@ -32,7 +32,8 @@ export default function Events() {
         ? 'Нужен индекс Firestore: выполните firebase deploy --only firestore:indexes и подождите пару минут.'
         : e.message),
     );
-  }, [user]);
+    // emailVerified: после «Я подтвердил(а)» объект user тот же, меняется только флаг.
+  }, [user, user?.emailVerified]);
 
   const list = (events ?? []).filter((e) => !(hideTests && e.isTest));
   const unseen = list.filter((e) => !e.seen).map((e) => e.id);

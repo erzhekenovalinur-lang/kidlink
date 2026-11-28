@@ -4,4 +4,7 @@
          to allow setting breakpoints, to provide hot reload, etc.
     -->
     <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- Только debug: локальный Firebase Emulator работает по http (KIDLINK_LOCAL).
+         В release-сборку этот файл не входит. -->
+    <application android:usesCleartextTraffic="true"/>
 </manifest>

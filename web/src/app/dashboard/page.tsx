@@ -38,7 +38,9 @@ function ChildCard({ link, parentUid }: { link: ChildLink; parentUid: string }) 
 export default function Dashboard() {
   const { user } = useAuth();
   const [links, setLinks] = useState<ChildLink[] | null>(null);
-  useEffect(() => (user?.emailVerified ? watchLinks(user.uid, setLinks) : undefined), [user]);
+  // emailVerified в зависимостях: после «Я подтвердил(а)» объект user тот же, меняется только флаг.
+  const verified = user?.emailVerified === true;
+  useEffect(() => (user && verified ? watchLinks(user.uid, setLinks) : undefined), [user, verified]);
 
   return (
     <Shell title="Кабинет родителя">

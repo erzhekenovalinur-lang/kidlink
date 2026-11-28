@@ -31,7 +31,8 @@ Backend: Firebase (Auth, Firestore, Hosting). Бюджет нулевой: та�
 
 ## Быстрый старт
 
-Нужны: Flutter + Android Studio, Node.js 20+, Firebase CLI, Python 3, реальный Android-телефон (эмулятор не годится для микрофона).
+Нужны: Flutter + Android Studio, Node.js 20+, Firebase CLI, Python 3. Android-телефон желателен для финальной
+проверки (батарея, поведение прошивок), но для разработки хватает эмулятора, см. «Локальный режим» ниже.
 
 ```bash
 # 1. Android-приложение
@@ -52,6 +53,28 @@ cd .. && firebase deploy --only hosting      # раздаёт web/out
 Модель: `tools/fetch_model.sh` кладёт `yamnet.tflite` и `yamnet_class_map.csv` в
 `android/app/src/main/assets/models/`. Если адреса устарели, скачайте файлы вручную (TensorFlow Hub / Kaggle,
 лицензия Apache-2.0). Формат: вход 15600 float32 (0,975 с, 16 кГц), 521 класс.
+
+### Локальный режим: без телефона и без аккаунта Firebase
+
+Приложение работает с Firebase Emulator Suite (Auth + Firestore, проект `demo-kidlink`) на этом компьютере.
+Включается только флагом сборки и запрещён в release.
+
+```powershell
+# окно 1: локальный Firebase (нужна Java 21+, подойдёт JBR из Android Studio)
+$env:PATH = "$env:JAVA_HOME\bin;$env:PATH"; firebase emulators:start --project demo-kidlink --only auth,firestore
+# окно 2: виртуальный телефон (Pixel 7, Android 16) с микрофоном компьютера
+& "$env:ANDROID_HOME\emulator\emulator.exe" -avd KidLink_Pixel -allow-host-audio
+# окно 3: приложение
+flutter run --dart-define=KIDLINK_LOCAL=true
+# окно 4: кабинет родителя (web/.env.development задаёт проект demo-kidlink, сайт сам подключается к эмулятору)
+cd web; npm run dev
+```
+
+Данные видны в http://127.0.0.1:4000. Письмо с подтверждением email не отправляется: ссылка выводится в окне 1
+(или `http://127.0.0.1:9099/emulator/v1/projects/demo-kidlink/oobCodes`), откройте её и нажмите «Я подтвердил(а)». Чтобы звук с микрофона компьютера доходил до эмулятора, включите в нём
+`⋯ → Microphone → Virtual microphone uses host audio input`. Настоящий телефон в той же Wi-Fi сети:
+добавьте `--dart-define=KIDLINK_EMULATOR_HOST=<IP компьютера>` и запускайте эмуляторы с `--host 0.0.0.0`
+(или `"host": "0.0.0.0"` в `firebase.json`).
 
 ## Архитектура
 
