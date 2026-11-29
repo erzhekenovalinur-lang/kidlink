@@ -26,7 +26,9 @@ Backend: Firebase (Auth, Firestore, Hosting). Бюджет нулевой: та�
 - Звук живёт только в оперативной памяти окном ~1 с и стирается. Ни диск, ни сеть.
 - Тестовое событие помечено `isTest` и типом `test` (правила Firestore не пропустят иначе), у родителя оно
   подписано «ТЕСТ». Настоящее событие не может иметь тип `test`.
-- События хранятся 30 дней (поле `expireAt`, TTL-политика настраивается в консоли Firebase).
+- У каждого события есть срок `expireAt` (30 дней). **Автоудаление по нему (TTL-политика Firestore) требует тарифа
+  Blaze**, поэтому на бесплатном Spark оно не включено и старые события сами не удаляются. Включить: подключить
+  Blaze, затем консоль Firestore → TTL → политика для `events.expireAt`.
 - Распознавание ошибается. Интерфейс везде говорит, что это помощник, а не замена присмотру.
 
 ## Быстрый старт
@@ -44,8 +46,9 @@ firebase deploy --only firestore:rules,firestore:indexes
 flutter analyze && flutter test && (cd android && ./gradlew testDebugUnitTest)
 flutter run
 
-# 2. Сайт
-cd web && cp .env.local.example .env.local   # вписать ключи веб-приложения Firebase
+# 2. Сайт (настоящий проект: kidlink-5dbe9, https://kidlink-5dbe9.web.app)
+cd web && cp .env.local.example .env.production.local   # ключи веб-приложения; читает только `npm run build`,
+                                                       # `npm run dev` остаётся на эмуляторе (.env.development)
 npm install && npm run typecheck && npm run build
 cd .. && firebase deploy --only hosting      # раздаёт web/out
 ```

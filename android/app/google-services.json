@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "994282770982",
+    "project_id": "kidlink-5dbe9",
+    "storage_bucket": "kidlink-5dbe9.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:994282770982:android:4e160fec44c5a6bf290ce7",
+        "android_client_info": {
+          "package_name": "com.kidlink.kidlink"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDoFSvHMShmJszz28ULgf1uVm-T1I7JmWo"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
