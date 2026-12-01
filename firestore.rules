@@ -42,6 +42,21 @@ service cloud.firestore {
         || ((reset || bump) && a.get('evLast', null) is string && a.evLast != b.get('evLast', null));
     }
 
+    // ---------- зарядка KidMove: не чаще одной тренировки в 20 секунд ----------
+    // Каждая запись workouts/{id} создаётся одним батчем с отметкой в devices/{childUid}:
+    // wkLast = id тренировки, wkAt = время сервера. Без отметки тренировку создать нельзя.
+    function wkStepOk() {
+      let b = resource == null ? {} : resource.data;
+      let a = request.resource.data;
+      let untouched = a.get('wkLast', null) == b.get('wkLast', null)
+        && a.get('wkAt', null) == b.get('wkAt', null);
+      let step = a.get('wkLast', null) is string
+        && a.wkLast != b.get('wkLast', null)
+        && a.get('wkAt', null) == request.time
+        && (b.get('wkAt', null) == null || request.time > b.wkAt + duration.value(20, 's'));
+      return untouched || step;
+    }
+
     // ---------- одноразовые коды привязки ----------
     // Список читать нельзя. Читать по точному коду могут: любой детский (анонимный)
     // аккаунт (чтобы ввести код) и сам родитель-владелец.
@@ -94,7 +109,7 @@ service cloud.firestore {
       allow create, update: if signedIn() && request.auth.uid == childUid
         && request.resource.data.keys().hasOnly(
              ['ready', 'inSession', 'monitoring', 'lastSeen', 'evWindowStart', 'evCount', 'evLast',
-              'battery', 'charging', 'monitoringSince', 'sensitivity', 'categories'])
+              'battery', 'charging', 'monitoringSince', 'sensitivity', 'categories', 'wkLast', 'wkAt'])
         && request.resource.data.get('ready', false) is bool
         // Заряд батареи: целое 0..100 (или нет поля), признак зарядки.
         && (request.resource.data.get('battery', 0) is int
@@ -111,7 +126,8 @@ service cloud.firestore {
              ['scream', 'crying', 'glass', 'alarm', 'gunshot', 'impact'])
         && request.resource.data.get('inSession', false) is bool
         && request.resource.data.get('monitoring', false) is bool
-        && evCounterOk();
+        && evCounterOk()
+        && wkStepOk();
       allow read: if signedIn()
         && (request.auth.uid == childUid
             || (linkExists(childUid) && linkOf(childUid).parentUid == request.auth.uid));
@@ -163,6 +179,45 @@ service cloud.firestore {
       allow update: if signedIn() && resource.data.parentUid == request.auth.uid
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['seen']);
 
+      allow delete: if signedIn()
+        && (resource.data.parentUid == request.auth.uid || resource.data.childUid == request.auth.uid);
+    }
+
+    // ---------- зарядка KidMove: итоги тренировок ----------
+    // Только числа (очки, повторы, время, амплитуда). Видео с камеры не хранится.
+    match /workouts/{wid} {
+      allow create: if signedIn() && isAnon()
+        && request.resource.data.keys().hasOnly(
+             ['parentUid', 'childUid', 'exercise', 'mode', 'score', 'hits', 'stars', 'seconds',
+              'maxAmplitude', 'unit', 'record', 'createdAt'])
+        && request.resource.data.keys().hasAll(
+             ['parentUid', 'childUid', 'exercise', 'mode', 'score', 'hits', 'stars', 'seconds',
+              'maxAmplitude', 'unit', 'record', 'createdAt'])
+        && request.resource.data.childUid == request.auth.uid
+        && linkExists(request.auth.uid)
+        && linkOf(request.auth.uid).parentUid == request.resource.data.parentUid
+        // В том же батче отметка частоты сделала шаг именно для этой тренировки.
+        && getAfter(/databases/$(database)/documents/devices/$(request.auth.uid)).data.get('wkLast', null) == wid
+        && request.resource.data.exercise in ['raise', 'up', 'curl', 'squat', 'knee', 'bend', 'balance']
+        && request.resource.data.mode in ['right', 'left', 'both']
+        && request.resource.data.score is int
+        && request.resource.data.score >= 0 && request.resource.data.score <= 100000
+        && request.resource.data.hits is int
+        && request.resource.data.hits >= 0 && request.resource.data.hits <= 200
+        && request.resource.data.stars is int
+        && request.resource.data.stars >= 1 && request.resource.data.stars <= 3
+        && request.resource.data.seconds is int
+        && request.resource.data.seconds >= 0 && request.resource.data.seconds <= 7200
+        && request.resource.data.maxAmplitude is number
+        && request.resource.data.maxAmplitude >= 0 && request.resource.data.maxAmplitude <= 360
+        && request.resource.data.unit in ['deg', 's']
+        && request.resource.data.record is bool
+        && request.resource.data.createdAt == request.time;
+
+      allow read: if signedIn()
+        && (resource.data.parentUid == request.auth.uid || resource.data.childUid == request.auth.uid);
+
+      // Изменять итог нельзя никому, удалять могут оба (отвязка, удаление аккаунта).
       allow delete: if signedIn()
         && (resource.data.parentUid == request.auth.uid || resource.data.childUid == request.auth.uid);
     }

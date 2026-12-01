@@ -1,4 +1,5 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
     <uses-permission android:name="android.permission.INTERNET"/>
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
     <uses-permission android:name="android.permission.RECORD_AUDIO"/>
@@ -8,6 +9,10 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE"/>
     <uses-feature android:name="android.hardware.microphone" android:required="false"/>
+    <!-- Камера: только экран «Зарядка» (KidMove), пока он открыт. Видео обрабатывается на телефоне. -->
+    <uses-permission android:name="android.permission.CAMERA"/>
+    <uses-feature android:name="android.hardware.camera" android:required="false"/>
+    <uses-feature android:name="android.hardware.camera.front" android:required="false"/>
 
     <application
         android:label="KidLink"
@@ -48,6 +53,14 @@
             android:exported="false"
             android:stopWithTask="true"
             android:foregroundServiceType="microphone"/>
+
+        <!-- Firebase запускается из Dart (main.dart) с нужными настройками: настоящий проект или
+             demo-проект эмулятора (KIDLINK_LOCAL). Автозапуск из google-services.json отключён,
+             иначе в локальном режиме падает «[DEFAULT] already exists». -->
+        <provider
+            android:name="com.google.firebase.provider.FirebaseInitProvider"
+            android:authorities="${applicationId}.firebaseinitprovider"
+            tools:node="remove"/>
 
         <meta-data
             android:name="flutterEmbedding"

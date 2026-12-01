@@ -1,0 +1,686 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>KidMove · Зарядка</title>
+<!--
+  KidMove: игра-зарядка для KidLink. Камера обрабатывается здесь же, на телефоне (MediaPipe Pose):
+  видео никуда не отправляется. Наружу (приложению KidLink) уходит только итог тренировки
+  через JavaScript-канал KidMoveHost (см. lib/screens/kidmove_screen.dart).
+  Нужен интернет: библиотека, модель и стили грузятся с CDN.
+  Этот же файл можно открыть в обычном браузере для проверки (localhost или https).
+-->
+<link href="https://fonts.googleapis.com/css2?family=Nunito:wght@600;800;900&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+<style>
+html,body{margin:0;background:#0f172a}
+.kid{font-family:'Nunito',ui-rounded,'Segoe UI',system-ui,sans-serif}
+.fade{animation:fade .3s ease-out}@keyframes fade{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+.pop{animation:pop .4s cubic-bezier(.2,1.4,.4,1)}@keyframes pop{from{transform:scale(.5);opacity:0}to{transform:scale(1)}}
+.float{display:inline-block;animation:float 3s ease-in-out infinite}@keyframes float{50%{transform:translateY(-3px) rotate(-8deg)}}
+.rgc{background:conic-gradient(#34d399 calc(var(--p)*1%),rgba(255,255,255,.12) 0)}
+.glass{background:rgba(35,18,80,.55);backdrop-filter:blur(12px);border:1.5px solid rgba(255,255,255,.18)}
+.btn{background:linear-gradient(135deg,#34d399,#38bdf8);color:#062a2f;font-weight:900;box-shadow:0 5px 0 #0f766e,0 10px 18px rgba(0,0,0,.3);transition:transform .1s,box-shadow .1s}
+.btn:active:not(:disabled){transform:translateY(4px);box-shadow:0 1px 0 #0f766e}
+.btn:disabled{opacity:.4;cursor:not-allowed}
+</style>
+</head>
+<body>
+<div class="kid text-white min-h-screen flex flex-col items-center gap-2 p-2" style="background:radial-gradient(700px 420px at 10% -5%,rgba(168,85,247,.45),transparent),radial-gradient(700px 420px at 100% 0,rgba(20,184,166,.4),transparent),linear-gradient(170deg,#2e1065,#0f172a 60%,#042f2e)">
+  <header class="glass w-full max-w-5xl flex justify-between items-center py-2 px-4 rounded-3xl">
+    <h1 class="text-xl font-black tracking-wide"><span class="float">🚀</span> <span class="text-amber-300">Kid</span><span class="text-emerald-300">Move</span> <span class="hidden sm:inline text-[10px] font-semibold text-slate-300 ml-1">двигайся и играй</span></h1>
+    <div class="bg-white/10 px-3 py-1 rounded-2xl text-sm font-bold">⭐ <span id="score" class="font-black text-amber-300 text-lg">0</span></div>
+  </header>
+  <nav id="stepper" class="w-full max-w-5xl grid grid-cols-3 gap-2"></nav>
+
+  <main id="stage" class="relative mx-auto rounded-3xl overflow-hidden border-2 border-white/15 shadow-2xl bg-slate-900" style="width:100%;max-width:64rem;aspect-ratio:16/9">
+    <video id="webcam" class="absolute inset-0 w-full h-full object-cover opacity-0 pointer-events-none" autoplay muted playsinline></video>
+    <canvas id="cv" class="absolute inset-0 w-full h-full -scale-x-100"></canvas>
+
+    <div class="glass absolute top-2 left-2 z-10 w-44 px-3 py-2 rounded-2xl">
+      <div class="flex items-baseline justify-between"><span id="l1" class="text-[10px] text-slate-300 font-semibold">Угол</span><span id="angle" class="text-xl font-black text-sky-300">—</span></div>
+      <p id="lr" class="text-[10px] text-slate-300 h-3"></p>
+      <div class="relative mt-1 h-2.5 bg-white/10 rounded-full">
+        <div id="abar" class="h-full w-0 bg-gradient-to-r from-sky-400 to-emerald-400 rounded-full transition-all duration-150"></div>
+        <div id="tmark" class="absolute -top-1 w-1 rounded bg-pink-400" style="display:none;height:18px"></div>
+      </div>
+      <p id="status" class="text-xs font-extrabold text-slate-200 mt-1.5">Ожидание...</p>
+      <p id="debug" class="text-[10px] text-slate-400 mt-1">Скелет: —</p>
+    </div>
+
+    <div id="rg" class="absolute top-2 right-2 z-10 w-20 h-20 rounded-full rgc items-center justify-center" style="display:none;--p:0">
+      <div class="w-16 h-16 rounded-full bg-slate-900/90 flex flex-col items-center justify-center"><span id="rcount" class="text-lg font-black leading-none">0/0</span><span id="rphase" class="text-[9px] text-slate-300 mt-0.5"></span></div>
+    </div>
+
+    <div id="instruction" class="glass absolute bottom-2 left-1/2 -translate-x-1/2 z-10 w-[92%] max-w-xl px-4 py-2 rounded-2xl text-center text-xs font-bold" style="display:none"></div>
+
+    <div id="menu" class="absolute inset-0 z-30 overflow-y-auto bg-slate-950/70 backdrop-blur-sm p-2" style="display:none">
+      <div class="min-h-full flex items-center"><div class="glass mx-auto w-full max-w-md rounded-3xl p-3 text-center">
+        <h2 class="text-xl font-black">Выбери приключение! 🎮</h2>
+        <div id="exgrid" class="grid grid-cols-4 gap-1.5 mt-2"></div>
+        <p id="exinfo" class="text-[11px] text-slate-300 mt-2 font-semibold"></p>
+        <div id="modes" class="flex gap-1.5 justify-center mt-2"></div>
+        <div id="checks" class="mt-2 flex flex-wrap justify-center gap-x-3 gap-y-1"></div>
+        <p class="text-[10px] text-slate-400 mt-2">Поставьте телефон и отойдите на 1,5–2 м. При боли остановитесь и обратитесь к врачу.</p>
+        <button id="start-btn" disabled class="btn mt-3 w-full py-3 rounded-2xl text-lg cursor-pointer">Поехали! 🚀</button>
+      </div></div>
+    </div>
+
+    <div id="count" class="absolute inset-0 z-30 flex-col items-center justify-center bg-slate-950/55 text-center" style="display:none">
+      <p id="big" class="text-7xl font-black text-amber-300">3</p><p id="sub" class="text-sm text-slate-200 mt-2 font-bold"></p>
+    </div>
+
+    <div id="results" class="absolute inset-0 z-30 overflow-y-auto bg-slate-950/75 backdrop-blur-sm p-3" style="display:none">
+      <div class="min-h-full flex items-center"><div class="glass mx-auto w-full max-w-sm text-center rounded-3xl p-4">
+        <h2 class="text-xl font-black mb-2">🎉 Ты молодец!</h2><div id="results-body"></div>
+        <button id="again-btn" class="btn w-full py-3 rounded-2xl cursor-pointer">В меню</button>
+      </div></div>
+    </div>
+
+    <div id="loader" class="absolute inset-0 z-40 flex flex-col items-center justify-center bg-slate-900/95 text-center p-4 transition-opacity duration-300">
+      <div class="text-5xl float mb-3">🚀</div>
+      <div id="spinner" class="w-10 h-10 border-4 border-emerald-400 border-t-transparent rounded-full animate-spin mb-3"></div>
+      <p id="loader-title" class="text-slate-200 font-extrabold text-lg">Загрузка ИИ-модели...</p>
+      <p id="loader-sub" class="text-slate-400 text-xs mt-1">Нужно подключение к интернету</p>
+    </div>
+  </main>
+
+  <section class="w-full max-w-5xl grid grid-cols-4 gap-2 text-center">
+    <div class="glass rounded-2xl py-2"><p id="l-angle" class="text-[10px] text-slate-300 font-semibold">Угол</p><p id="c-angle" class="font-black text-sky-300">—</p></div>
+    <div class="glass rounded-2xl py-2"><p id="l-max" class="text-[10px] text-slate-300 font-semibold">Амплитуда</p><p id="c-max" class="font-black text-amber-300">0°</p></div>
+    <div class="glass rounded-2xl py-2"><p class="text-[10px] text-slate-300 font-semibold">Прогресс</p><p id="c-hits" class="font-black text-emerald-300">0/0</p></div>
+    <div class="glass rounded-2xl py-2"><p class="text-[10px] text-slate-300 font-semibold">Время</p><p id="c-time" class="font-black">0:00</p></div>
+  </section>
+
+  <footer class="w-full max-w-5xl flex gap-2">
+    <button id="pause-btn" class="glass flex-1 text-sm font-bold py-2 rounded-2xl cursor-pointer active:scale-95 transition">⏸ Пауза</button>
+    <button id="restart-btn" class="glass flex-1 text-sm font-bold py-2 rounded-2xl cursor-pointer active:scale-95 transition">↺ В меню</button>
+    <button id="snd-btn" class="glass w-12 text-sm rounded-2xl cursor-pointer active:scale-95 transition" aria-label="Звук">🔊</button>
+  </footer>
+</div>
+
+<script type="module">
+// ===== KidMove · НАСТРОЙКИ =====
+const CONFIG = {
+  LIB_URL: "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.0",
+  WASM_URL: "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.0/wasm",
+  MODEL_URL: "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task",
+  MIN_VIS: 0.3, HOLD: 0.5
+};
+const IS_IOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+
+// ===== Утилиты =====
+const cache = {}, $ = (id) => cache[id] || (cache[id] = document.getElementById(id));
+const txt = (id, v) => { const e = $(id); if (e.textContent !== v) e.textContent = v; };
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const vis = (p) => p && (p.visibility ?? 1) > CONFIG.MIN_VIS;
+const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const fmt = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+const ema = (p, v, dt, k) => (p == null ? v : p + (v - p) * (1 - Math.exp(-dt * k)));
+const ease = (t) => 1 + 2.7 * Math.pow(t - 1, 3) + 1.7 * Math.pow(t - 1, 2);
+const P = (l, i, W, H) => ({ x: l[i].x * W, y: l[i].y * H });
+const show = (id, on, d = "block") => {
+  const e = $(id);
+  if (on) { if (e.style.display !== d) { e.style.display = d; e.classList.remove("fade"); void e.offsetWidth; e.classList.add("fade"); } }
+  else e.style.display = "none";
+};
+const store = {
+  get(k) { try { return +localStorage.getItem("km_" + k) || 0; } catch { return 0; } },
+  set(k, v) { try { localStorage.setItem("km_" + k, v); } catch {} }
+};
+function angleAt(a, b, c) {
+  const r = Math.atan2(c.y - b.y, c.x - b.x) - Math.atan2(a.y - b.y, a.x - b.x);
+  const d = Math.abs((r * 180) / Math.PI);
+  return d > 180 ? 360 - d : d;
+}
+function emit(type, detail = {}) { // события для приложения-хозяина (KidLink / Android / iOS / iframe)
+  detail = { ...detail, exercise: exId, mode };
+  try {
+    window.dispatchEvent(new CustomEvent("kidmove:" + type, { detail }));
+    window.KidMoveHost?.postMessage(JSON.stringify({ type, detail })); // KidLink (webview_flutter)
+    window.Android?.onKidMoveEvent?.(type, JSON.stringify(detail));
+    window.webkit?.messageHandlers?.kidmove?.postMessage({ type, detail });
+    if (parent !== window) parent.postMessage({ source: "kidmove", type, detail }, "*");
+  } catch {}
+}
+let ac, sound = true;
+function beep(f = 660, d = 0.12) {
+  if (!sound) return;
+  try {
+    ac = ac || new (window.AudioContext || window.webkitAudioContext)();
+    if (ac.state === "suspended") ac.resume();
+    const o = ac.createOscillator(), g = ac.createGain();
+    o.frequency.value = f; g.gain.value = 0.08; o.connect(g); g.connect(ac.destination);
+    o.start(); o.stop(ac.currentTime + d);
+  } catch {}
+}
+function say(t) {
+  if (!sound || !window.speechSynthesis) return;
+  try { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(t); u.lang = "ru-RU"; speechSynthesis.speak(u); } catch {}
+}
+
+// ===== Упражнения =====
+const K = {
+  right: { s: 12, e: 14, w: 16, h: 24, k: 26, a: 28 },
+  left:  { s: 11, e: 13, w: 15, h: 23, k: 25, a: 27 }
+};
+const sets = (...c) => c.map((n, i) => ({ n: "Подход " + (i + 1), c: n }));
+const armMeas = (l, k, W, H) => {
+  const s = P(l, k.s, W, H);
+  return angleAt(vis(l[k.h]) ? P(l, k.h, W, H) : { x: s.x, y: s.y + 100 }, s, P(l, k.w, W, H));
+};
+const EX = {
+  raise: { ic: "🙆", h: 200, name: "Руки в стороны", type: "s", sided: 1, pts: (k) => [k.s, k.w], meas: armMeas,
+    stages: [{ n: "Разминка", r: [35, 65], c: 5 }, { n: "Основной", r: [75, 105], c: 6 }, { n: "Максимум", r: [125, 160], c: 5 }],
+    info: "Поднимай руку в сторону и касайся светящейся сферы", need: "Плечи и руки в кадре" },
+  up: { ic: "🙌", h: 270, name: "Тянемся вверх", type: "s", sided: 1, pts: (k) => [k.s, k.w], meas: armMeas,
+    stages: [{ n: "Разминка", r: [100, 125], c: 4 }, { n: "Основной", r: [130, 150], c: 5 }, { n: "Максимум", r: [150, 172], c: 5 }],
+    info: "Тянись рукой вверх к сфере и удерживай", need: "Плечи и руки в кадре" },
+  curl: { ic: "💪", h: 25, name: "Сгибание локтя", type: "r", sided: 1, pts: (k) => [k.s, k.e, k.w],
+    meas: (l, k, W, H) => angleAt(P(l, k.s, W, H), P(l, k.e, W, H), P(l, k.w, W, H)),
+    rest: 160, goal: 55, joint: (k) => k.e, stages: sets(5, 6, 7), go: "Сгибайте руку", back: "Медленно разгибайте",
+    info: "Согни руку в локте до заполнения кольца, затем медленно разогни", need: "Плечи и руки в кадре" },
+  squat: { ic: "🏋️", h: 330, name: "Приседания", type: "r", pts: (k) => [k.h, k.k, k.a],
+    meas: (l, k, W, H) => angleAt(P(l, k.h, W, H), P(l, k.k, W, H), P(l, k.a, W, H)),
+    rest: 165, goal: 110, joint: (k) => k.k, stages: sets(4, 5, 6), go: "Приседайте", back: "Медленно вставайте",
+    info: "Встань так, чтобы ноги были видны целиком. Приседай до зелёного кольца", need: "Всё тело в кадре" },
+  knee: { ic: "🦵", h: 150, name: "Подъём колена", type: "r", sided: 1, pts: (k) => [k.s, k.h, k.k],
+    meas: (l, k, W, H) => angleAt(P(l, k.s, W, H), P(l, k.h, W, H), P(l, k.k, W, H)),
+    rest: 165, goal: 105, joint: (k) => k.k, stages: sets(5, 6, 7), go: "Поднимайте колено", back: "Опускайте ногу",
+    info: "Поднимай колено до кольца, держась за опору при необходимости", need: "Корпус и ноги в кадре" },
+  bend: { ic: "🧍", h: 50, name: "Наклоны в стороны", type: "r", pts: (k) => [k.s, k.h],
+    meas: (l, k, W, H) => { const s = P(l, k.s, W, H), h = P(l, k.h, W, H); return (Math.abs(Math.atan2(s.x - h.x, h.y - s.y)) * 180) / Math.PI; },
+    rest: 3, goal: 18, sc: 35, joint: (k) => k.s, stages: sets(5, 6, 7), go: "Наклонитесь в сторону", back: "Выпрямляйтесь",
+    info: "Наклоняйся корпусом влево и вправо до кольца", need: "Плечи и бёдра в кадре" },
+  balance: { ic: "🧘", h: 175, name: "Баланс", type: "b", u: "с", goal: 40, sc: 100,
+    stages: [{ n: "Разминка", c: 2, t: 5 }, { n: "Основной", c: 2, t: 10 }, { n: "Максимум", c: 2, t: 15 }],
+    info: "Встань рядом с опорой. Поднимай колено выше жёлтой линии и держи равновесие", need: "Всё тело в кадре" }
+};
+const STAGE_IC = ["🌱", "⭐", "🚀"], HUES = [150, 42, 320], CONF = [150, 45, 320, 200];
+const MODES = ["right", "left", "both"];
+
+// ===== Состояние =====
+const video = $("webcam"), canvas = $("cv"), ctx = canvas.getContext("2d"), stage = $("stage");
+let pose = null, delegateUsed = "", lastVideoTime = -1, lastTs = 0, raw = null, sm = null, lostT = 0, lastNow = 0, lastError = "";
+let state = "loading", token = 0, exId = "raise", mode = "right";
+let score = 0, shown = 0, stageIdx = 0, stageHits = 0, maxAll = 0, gain = 0, stats = [];
+let tgt = { theta: 50, age: 0, spawn: 0 }, prevTheta = 0, holds = {}, got = {}, tp = {};
+let phase = "rest", holdT = 0, pNow = 0, pD = 0, jx = null, jy = null, bst = {};
+let sa = {}, armL = {}, okFor = 0, lastChecks = "", hintTimer = null;
+const BL = { ss: 0, px: null, st: 100 }, parts = [], trail = { right: [], left: [] };
+const q = new URLSearchParams(location.search);
+if (EX[q.get("ex")]) exId = q.get("ex");
+if (MODES.includes(q.get("mode"))) mode = q.get("mode");
+
+const EXn = () => EX[exId], STG = () => EX[exId].stages;
+const SIDES = () => (mode === "both" ? ["right", "left"] : [mode]);
+const useSides = () => (EXn().sided ? SIDES() : ["right", "left"]);
+const U = (v) => (EXn().u === "с" ? v.toFixed(1) + "с" : Math.round(v) + "°");
+const legKey = () => (stageHits % 2 ? "left" : "right");
+const legName = () => (stageHits % 2 ? "левую" : "правую");
+
+// ===== Интерфейс =====
+function buildStepper() {
+  $("stepper").innerHTML = STG().map((s, i) => `
+    <div id="chip${i}" class="rounded-2xl border-2 px-3 py-2 transition-all duration-300">
+      <p class="text-[10px] text-slate-300 font-semibold">Этап ${i + 1}${s.t ? " · " + s.t + " с" : ""}</p><p class="text-xs sm:text-sm font-extrabold">${STAGE_IC[i]} ${s.n}</p>
+      <div class="h-1.5 bg-white/10 rounded-full mt-1.5 overflow-hidden"><div id="bar${i}" class="h-full w-0 bg-gradient-to-r from-emerald-400 to-sky-400 rounded-full transition-all duration-500"></div></div>
+    </div>`).join("");
+  for (let i = 0; i < 3; i++) { delete cache["chip" + i]; delete cache["bar" + i]; }
+}
+function renderStepper() {
+  STG().forEach((s, i) => {
+    const done = i < stageIdx || state === "results";
+    const active = !done && i === stageIdx && state !== "menu" && state !== "loading";
+    $("chip" + i).className = "rounded-2xl border-2 px-3 py-2 transition-all duration-300 " + (active ? "border-emerald-400 bg-emerald-400/15" : "border-white/10 bg-white/5");
+    $("bar" + i).style.width = (done ? 100 : i === stageIdx ? (stageHits / s.c) * 100 : 0) + "%";
+  });
+}
+function renderMenu() {
+  $("exgrid").innerHTML = Object.entries(EX).map(([id, e]) =>
+    `<button data-ex="${id}" class="rounded-2xl border-2 px-1 py-2 text-[10px] leading-tight font-bold cursor-pointer transition active:scale-95" style="${id === exId ? `border-color:hsl(${e.h} 90% 62%);background:hsl(${e.h} 80% 50%/.22)` : "border-color:rgba(255,255,255,.12);background:rgba(255,255,255,.05)"}"><div class="text-2xl">${e.ic}</div>${e.name}</button>`).join("");
+  const best = store.get(exId);
+  $("exinfo").textContent = EXn().info + (best ? ` · 🏆 рекорд ${best}` : "");
+  const m = $("modes");
+  m.style.display = EXn().sided ? "flex" : "none";
+  m.innerHTML = [["right", "Правая"], ["left", "Левая"], ["both", "Обе"]].map(([id, t]) =>
+    `<button data-mode="${id}" class="px-4 py-1.5 rounded-2xl text-sm font-extrabold cursor-pointer transition active:scale-95 ${id === mode ? "bg-emerald-400 text-slate-900" : "bg-white/10 text-slate-200"}">${t}</button>`).join("");
+}
+function resetPlay() { sa = {}; armL = {}; lastChecks = ""; okFor = 0; BL.px = null; BL.ss = 0; }
+$("exgrid").onclick = (ev) => { const b = ev.target.closest("[data-ex]"); if (b) { exId = b.dataset.ex; resetPlay(); renderMenu(); buildStepper(); renderStepper(); } };
+$("modes").onclick = (ev) => { const b = ev.target.closest("[data-mode]"); if (b) { mode = b.dataset.mode; resetPlay(); renderMenu(); } };
+
+function setState(s) {
+  state = s;
+  show("menu", s === "menu");
+  show("count", s === "countdown" || s === "between" || s === "paused", "flex");
+  show("results", s === "results");
+  show("rg", (s === "playing" || s === "paused") && EXn().type !== "s", "flex");
+  $("instruction").style.display = s === "playing" ? "block" : "none";
+  txt("pause-btn", s === "paused" ? "▶ Продолжить" : "⏸ Пауза");
+  if (s === "playing") { setHint(EXn().info); if (EXn().type === "b") say(`Поднимите ${legName()} ногу`); }
+  if (s === "menu") resetPlay();
+  renderStepper();
+}
+function setHint(t, ms) {
+  txt("instruction", t);
+  clearTimeout(hintTimer);
+  if (ms) hintTimer = setTimeout(() => txt("instruction", EXn().info), ms);
+}
+function showError(title, sub) {
+  const l = $("loader"); l.style.display = "flex"; l.style.opacity = "1";
+  $("spinner").style.display = "none";
+  txt("loader-title", title); $("loader-title").className = "text-red-400 font-extrabold text-lg";
+  txt("loader-sub", sub);
+  emit("error", { title, sub });
+}
+function fitStage() {
+  if (!video.videoWidth) return;
+  const r = video.videoWidth / video.videoHeight;
+  stage.style.aspectRatio = `${video.videoWidth} / ${video.videoHeight}`;
+  stage.style.width = `min(100%, calc(${r.toFixed(3)} * 72dvh))`;
+}
+
+// ===== Загрузка ИИ и камеры =====
+async function createPose() {
+  txt("loader-sub", "Шаг 1/3: загрузка движка ИИ...");
+  // Динамический импорт: без интернета покажем понятную ошибку, а не вечную загрузку.
+  const { PoseLandmarker, FilesetResolver } = await import(CONFIG.LIB_URL);
+  const vision = await FilesetResolver.forVisionTasks(CONFIG.WASM_URL);
+  const opt = (d) => ({ baseOptions: { modelAssetPath: CONFIG.MODEL_URL, delegate: d }, runningMode: "VIDEO", numPoses: 1 });
+  let err;
+  for (const d of IS_IOS ? ["CPU"] : ["GPU", "CPU"]) {
+    try { txt("loader-sub", `Шаг 2/3: загрузка модели (${d})...`); pose = await PoseLandmarker.createFromOptions(vision, opt(d)); delegateUsed = d; return; }
+    catch (e) { err = e; console.warn(d + " не сработал", e); }
+  }
+  throw err;
+}
+function cameraError(e) {
+  const n = e?.name || "";
+  if (n === "NotAllowedError" || n === "SecurityError") return ["Нет доступа к камере", "Разрешите камеру для KidLink и откройте «Зарядку» снова."];
+  if (n === "NotFoundError" || n === "OverconstrainedError") return ["Камера не найдена", "На этом устройстве нет доступной камеры."];
+  if (n === "NotReadableError" || n === "AbortError") return ["Камера занята", "Закройте другие приложения с камерой и откройте «Зарядку» снова."];
+  return ["Ошибка доступа к камере", "Закройте экран и откройте его снова."];
+}
+let stream = null;
+function stopCamera() {
+  try { stream?.getTracks().forEach((t) => t.stop()); } catch {}
+  stream = null; video.srcObject = null;
+}
+async function init() {
+  try { await createPose(); }
+  catch (e) { console.error(e); showError("Не удалось загрузить ИИ-модель", "Проверьте интернет и попробуйте ещё раз."); return; }
+  txt("loader-title", "Запрос доступа к камере...");
+  txt("loader-sub", "Шаг 3/3: разрешите доступ к камере");
+  try {
+    if (!navigator.mediaDevices?.getUserMedia) throw Object.assign(new Error("no mediaDevices"), { name: "NotFoundError" });
+    stream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 960 }, height: { ideal: 540 }, facingMode: "user" }, audio: false });
+    stream.getVideoTracks()[0].addEventListener("ended", () => { if (stream) showError("Камера отключилась", "Закройте экран и откройте его снова."); });
+    video.srcObject = stream; video.play().catch(() => {});
+  } catch (e) { console.error(e); showError(...cameraError(e)); return; }
+  video.addEventListener("loadeddata", () => {
+    $("loader").style.opacity = "0"; setTimeout(() => ($("loader").style.display = "none"), 300);
+    resetAll(); requestAnimationFrame(loop); emit("ready");
+  }, { once: true });
+}
+
+// ===== Игровая логика =====
+function newTarget() {
+  const st = STG()[stageIdx];
+  if (EXn().type === "s") {
+    const [a, b] = st.r; let th;
+    do { th = a + Math.random() * (b - a); } while (Math.abs(th - prevTheta) < 12 && b - a > 24);
+    prevTheta = th; tgt.theta = th;
+  }
+  tgt.age = 0; tgt.spawn = 0; holds = { right: 0, left: 0 }; got = { right: false, left: false }; tp = {}; holdT = 0;
+  phase = EXn().type === "b" ? "wait" : "rest";
+  if (state === "playing" && EXn().type === "b") say(`Поднимите ${legName()} ногу`);
+}
+function resetAll() {
+  token++; score = 0; shown = 0; stageIdx = 0; stageHits = 0; maxAll = 0; gain = 0;
+  stats = STG().map(() => ({ hits: 0, max: 0, time: 0 }));
+  buildStepper(); renderMenu(); setState("menu");
+}
+async function countdown(title) {
+  const my = ++token;
+  setState("countdown"); txt("sub", title); say(title);
+  for (const t of ["3", "2", "1", "Поехали!"]) {
+    const b = $("big"); b.textContent = t; b.classList.remove("pop"); void b.offsetWidth; b.classList.add("pop");
+    beep(t === "Поехали!" ? 880 : 440, 0.1);
+    await sleep(t === "Поехали!" ? 500 : 800);
+    if (my !== token) return;
+  }
+  setState("playing");
+  if (document.hidden) pause(); // свернули приложение во время отсчёта
+}
+function beginGame() {
+  score = 0; shown = 0; maxAll = 0; stageIdx = 0; stageHits = 0; gain = 0;
+  stats = STG().map(() => ({ hits: 0, max: 0, time: 0 }));
+  newTarget(); emit("start");
+  countdown(`${EXn().name}. ${STG()[0].n}`);
+}
+async function stageDone() {
+  const my = ++token;
+  if (stageIdx >= STG().length - 1) return finish();
+  setState("between"); txt("big", "🌟"); txt("sub", `Этап ${stageIdx + 1} пройден!`);
+  beep(990, 0.25); say("Этап пройден");
+  await sleep(1400);
+  if (my !== token) return;
+  stageIdx++; stageHits = 0; newTarget();
+  countdown(`${EXn().name}. ${STG()[stageIdx].n}`);
+}
+function finish() {
+  setState("results");
+  const e = EXn(), tt = stats.reduce((a, s) => a + s.time, 0), hits = stats.reduce((a, s) => a + s.hits, 0);
+  const prev = store.get(exId), isNew = score > prev;
+  if (isNew) store.set(exId, score);
+  // 3 звезды: побил прежний рекорд; 2: первый раз или не хуже 80% рекорда; 1: в остальных случаях.
+  const stars = isNew && prev > 0 ? 3 : isNew || score >= prev * 0.8 ? 2 : 1;
+  const c = (l, v) => `<div class="bg-white/10 rounded-2xl py-2"><p class="text-[10px] text-slate-300">${l}</p><p class="font-black">${v}</p></div>`;
+  $("results-body").innerHTML = `
+    <p class="text-sm text-slate-200 font-bold">${e.ic} ${e.name}</p>
+    <p class="text-4xl my-1">${"⭐".repeat(stars)}${"☆".repeat(3 - stars)}</p>
+    <p class="text-5xl font-black text-amber-300">${score}</p>
+    <p class="text-xs ${isNew ? "text-amber-300 font-extrabold" : "text-slate-300"} mb-3">${isNew ? "🏆 Новый рекорд!" : "очков · рекорд " + prev}</p>
+    <div class="grid grid-cols-3 gap-2 mb-3">${c(e.type === "b" ? "Лучшее удержание" : "Амплитуда", U(maxAll))}${c("Время", fmt(tt))}${c(e.type === "s" ? "Целей" : e.type === "b" ? "Стоек" : "Повторов", hits)}</div>
+    <div class="space-y-1.5 mb-3">${STG().map((s, i) => `<div class="flex justify-between text-xs bg-white/10 rounded-xl px-3 py-2"><span class="font-bold">${STAGE_IC[i]} ${s.n}</span><span class="text-slate-200">${stats[i].hits}/${s.c} · ${U(stats[i].max)} · ${fmt(stats[i].time)}</span></div>`).join("")}</div>`;
+  say("Отлично! Тренировка завершена");
+  emit("finish", { score, hits, stars, seconds: Math.round(tt), maxAmplitude: +maxAll.toFixed(1), unit: e.u ? "s" : "deg", record: isNew, stages: stats.map((s, i) => ({ name: STG()[i].n, ...s })) });
+}
+function burst(x, y) {
+  if (x == null) return;
+  for (let i = 0; i < 26; i++) { const a = Math.random() * 6.283, s = 120 + Math.random() * 280; parts.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, l: 1, h: CONF[i % 4], s: i % 2 }); }
+}
+function award(pts, x, y) { gain += pts; score += pts; burst(x, y); beep(880, 0.15); navigator.vibrate?.(40); }
+function advance() {
+  const my = stageIdx; stats[my].hits++; stageHits++;
+  emit("hit", { stage: my, hits: stageHits, score });
+  const g = gain; gain = 0;
+  if (stageHits >= STG()[my].c) { renderStepper(); stageDone(); }
+  else { newTarget(); setHint(`🎯 +${g}`, 1200); renderStepper(); }
+}
+
+// ===== Измерения =====
+function readBal(l, W, H, dt) {
+  if (![11, 12, 23, 24, 25, 26, 27, 28].every((i) => vis(l[i]))) { BL.px = null; return { per: {}, val: null, ok: false }; }
+  const R = P(l, 28, W, H), L = P(l, 27, W, H), hr = P(l, 24, W, H), hl = P(l, 23, W, H);
+  const leg = Math.max(40, dist(hr, R), dist(hl, L));
+  const nx = (hr.x + hl.x) / 2 / leg;
+  const sp = BL.px == null || dt <= 0 ? 0 : Math.abs(nx - BL.px) / dt;
+  BL.px = nx; BL.ss = ema(BL.ss, sp, dt, 6); BL.st = clamp(100 - BL.ss * 250, 0, 100);
+  return { per: {}, val: BL.st, ok: true, leg, ank: { right: R, left: L }, lift: { right: (L.y - R.y) / leg, left: (R.y - L.y) / leg } };
+}
+function read(l, W, H, dt) {
+  const e = EXn();
+  if (e.type === "b") return readBal(l, W, H, dt);
+  const per = {}, list = useSides();
+  for (const sd of list) {
+    const k = K[sd];
+    if (e.pts(k).every((i) => vis(l[i]))) per[sd] = sa[sd] = ema(sa[sd], e.meas(l, k, W, H), dt, 14);
+    else sa[sd] = null;
+  }
+  const vs = Object.values(per);
+  return { per, val: vs.length ? vs.reduce((a, b) => a + b) / vs.length : null, ok: e.sided ? vs.length === list.length : vs.length > 0 };
+}
+function armGeo(l, sd, W, H) {
+  const k = K[sd], s = P(l, k.s, W, H);
+  if (vis(l[k.e]) && vis(l[k.w])) {
+    const el = P(l, k.e, W, H), c = dist(s, el) + dist(el, P(l, k.w, W, H));
+    armL[sd] = c > (armL[sd] || 0) ? Math.min(c, H * 0.6) : armL[sd] * 0.995 + c * 0.005;
+  }
+  return { s, L: armL[sd] || H * 0.28 };
+}
+const targetR = (W) => Math.max(28, W / 26), cursorR = (W) => Math.max(14, W / 70);
+
+function balLogic(r, dt) {
+  const st = STG()[stageIdx];
+  if (!r.ok) { holdT = Math.max(0, holdT - dt * 3); bst = {}; return; }
+  const nk = legKey(), ok2 = nk === "right" ? "left" : "right";
+  const up = r.lift[nk] > 0.14, down = r.lift.right < 0.07 && r.lift.left < 0.07;
+  bst = { up, down, wrong: !up && r.lift[ok2] > 0.14 };
+  if (phase === "wait") { if (down) phase = "rest"; }
+  else if (up) { if (r.val > 40) holdT += dt; }
+  else holdT = Math.max(0, holdT - dt * 3);
+  maxAll = Math.max(maxAll, holdT); stats[stageIdx].max = Math.max(stats[stageIdx].max, holdT);
+  if (phase === "rest" && holdT >= st.t) {
+    const a = r.ank[ok2]; phase = "wait";
+    award(100 + st.t * 5, a.x, a.y); advance();
+  }
+}
+
+// ===== Отрисовка =====
+function dot(x, y, r, fill, stroke, lw) {
+  ctx.beginPath(); ctx.arc(x, y, r, 0, 6.283);
+  if (fill) { ctx.fillStyle = fill; ctx.fill(); }
+  if (stroke) { ctx.lineWidth = lw; ctx.strokeStyle = stroke; ctx.stroke(); }
+}
+function star(x, y, R, r, rot) {
+  ctx.beginPath();
+  for (let i = 0; i < 10; i++) { const a = rot + (i * Math.PI) / 5 - Math.PI / 2, d = i % 2 ? r : R; ctx[i ? "lineTo" : "moveTo"](x + Math.cos(a) * d, y + Math.sin(a) * d); }
+  ctx.closePath();
+}
+function orb(x, y, r, hue, now, paused) { // глянцевая светящаяся сфера
+  const h = paused ? 215 : hue, s = paused ? 12 : 92, pul = 1 + 0.06 * Math.sin(now / 220);
+  let g = ctx.createRadialGradient(x, y, r * 0.6, x, y, r * 2.3 * pul);
+  g.addColorStop(0, `hsla(${h},${s}%,60%,.5)`); g.addColorStop(1, `hsla(${h},${s}%,60%,0)`);
+  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r * 2.3 * pul, 0, 6.283); ctx.fill();
+  g = ctx.createRadialGradient(x - r * 0.35, y - r * 0.4, r * 0.1, x, y, r);
+  g.addColorStop(0, `hsl(${h},${s}%,88%)`); g.addColorStop(0.45, `hsl(${h},${s}%,60%)`); g.addColorStop(1, `hsl(${h},${s}%,38%)`);
+  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r, 0, 6.283); ctx.fill();
+  ctx.lineWidth = 3; ctx.strokeStyle = "rgba(255,255,255,.85)"; ctx.stroke();
+  ctx.setLineDash([6, 9]); ctx.lineDashOffset = -now / 30; ctx.lineWidth = 2.5; ctx.strokeStyle = "rgba(255,255,255,.55)";
+  ctx.beginPath(); ctx.arc(x, y, r * 1.28, 0, 6.283); ctx.stroke(); ctx.setLineDash([]);
+  ctx.fillStyle = "#fff"; star(x, y, r * 0.5, r * 0.22, now / 900); ctx.fill();
+  ctx.globalAlpha = 0.55; ctx.beginPath(); ctx.ellipse(x - r * 0.38, y - r * 0.45, r * 0.22, r * 0.12, -0.7, 0, 6.283); ctx.fill(); ctx.globalAlpha = 1;
+  for (let k = 0; k < 3; k++) { const a = now / 500 + k * 2.094; star(x + Math.cos(a) * r * 1.6, y + Math.sin(a) * r * 1.6, 5, 2, a); ctx.fill(); }
+}
+function cursor(sd, w, W) { // светящаяся рука с хвостом
+  const t = trail[sd], r = cursorR(W);
+  t.push({ x: w.x, y: w.y }); if (t.length > 14) t.shift();
+  t.forEach((p, i) => { ctx.globalAlpha = (i / t.length) * 0.4; dot(p.x, p.y, r * (0.3 + (0.7 * i) / t.length), "#34d399"); });
+  ctx.globalAlpha = 1;
+  const g = ctx.createRadialGradient(w.x, w.y, r * 0.3, w.x, w.y, r * 2.2);
+  g.addColorStop(0, "rgba(52,211,153,.55)"); g.addColorStop(1, "rgba(52,211,153,0)");
+  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(w.x, w.y, r * 2.2, 0, 6.283); ctx.fill();
+  dot(w.x, w.y, r, "rgba(52,211,153,.95)", "#fff", 3);
+}
+const CONN = [[11,12],[11,13],[13,15],[12,14],[14,16],[11,23],[12,24],[23,24],[23,25],[25,27],[24,26],[26,28]];
+function drawSkeleton(l, W, H) {
+  ctx.lineCap = "round"; ctx.lineWidth = Math.max(4, W / 200); ctx.strokeStyle = "rgba(255,255,255,.75)";
+  for (const [i, j] of CONN) if (vis(l[i]) && vis(l[j])) { ctx.beginPath(); ctx.moveTo(l[i].x * W, l[i].y * H); ctx.lineTo(l[j].x * W, l[j].y * H); ctx.stroke(); }
+  for (let i = 11; i <= 28; i++) if (vis(l[i])) dot(l[i].x * W, l[i].y * H, Math.max(5, W / 170), "#fbbf24", "#fff", 2);
+}
+function tpos(sd, g, W, H, dt) {
+  const th = (tgt.theta * Math.PI) / 180, out = sd === "right" ? -1 : 1, d = g.L * 0.92, m = targetR(W) + 8;
+  const x = clamp(g.s.x + out * d * Math.sin(th), m, W - m), y = clamp(g.s.y + d * Math.cos(th), m, H - m);
+  const c = tp[sd];
+  if (!c) return (tp[sd] = { x, y });
+  c.x = ema(c.x, x, dt, 10); c.y = ema(c.y, y, dt, 10);
+  return c;
+}
+function spheres(l, W, H, dt, now, play) {
+  const R = targetR(W), cr = cursorR(W), ss = SIDES(), hue = HUES[stageIdx % 3];
+  for (const sd of ss) {
+    const k = K[sd], g = armGeo(l, sd, W, H), p = tpos(sd, g, W, H, dt);
+    ctx.setLineDash([4, 10]); ctx.lineWidth = 3; ctx.strokeStyle = "rgba(255,255,255,.3)";
+    ctx.beginPath(); ctx.moveTo(g.s.x, g.s.y); ctx.lineTo(p.x, p.y); ctx.stroke(); ctx.setLineDash([]);
+    if (got[sd]) { ctx.globalAlpha = 0.4; orb(p.x, p.y, R * 0.8, 150, now, false); ctx.globalAlpha = 1; continue; }
+    const r = R * ease(clamp(tgt.spawn / 0.4, 0, 1)) * (1 + 0.04 * Math.sin(now / 180));
+    orb(p.x, p.y, r, hue, now, state === "paused");
+    if (play) { const w = P(l, k.w, W, H); holds[sd] = dist(w, p) < R + cr ? holds[sd] + dt : Math.max(0, holds[sd] - dt * 2); }
+    if (holds[sd] > 0) { ctx.beginPath(); ctx.arc(p.x, p.y, r * 1.5, -1.571, -1.571 + 6.283 * Math.min(1, holds[sd] / CONFIG.HOLD)); ctx.lineWidth = 8; ctx.strokeStyle = "#fff"; ctx.stroke(); }
+    if (play && holds[sd] >= CONFIG.HOLD) { got[sd] = true; holds[sd] = 0; award(Math.round((100 + Math.max(0, 50 - Math.round(tgt.age * 5))) / ss.length), p.x, p.y); }
+  }
+  if (play && ss.every((s) => got[s])) advance();
+}
+function rings(l, W, H, r) {
+  const e = EXn();
+  for (const sd of useSides()) {
+    if (r.per[sd] == null) continue;
+    const j = P(l, e.joint(K[sd]), W, H), p = clamp((r.per[sd] - e.rest) / (e.goal - e.rest), 0, 1);
+    jx = j.x; jy = j.y;
+    dot(j.x, j.y, 24 + p * 8, null, "rgba(255,255,255,.3)", 6);
+    ctx.beginPath(); ctx.arc(j.x, j.y, 24 + p * 8, -1.571, -1.571 + 6.283 * p);
+    ctx.lineWidth = 7; ctx.strokeStyle = `hsl(${45 + 115 * p} 90% 58%)`; ctx.stroke();
+  }
+}
+function drawBal(l, W, H, r) {
+  const nk = legKey(), sk = nk === "right" ? "left" : "right", a = r.ank[sk], t = r.ank[nk];
+  const s1 = P(l, 11, W, H), s2 = P(l, 12, W, H), col = `hsl(${r.val * 1.4} 85% 55%)`;
+  ctx.setLineDash([10, 8]); ctx.lineWidth = 4; ctx.strokeStyle = col;
+  ctx.beginPath(); ctx.moveTo((s1.x + s2.x) / 2, (s1.y + s2.y) / 2); ctx.lineTo(a.x, a.y); ctx.stroke();
+  const ly = a.y - r.leg * 0.14; ctx.strokeStyle = "rgba(251,191,36,.85)";
+  ctx.beginPath(); ctx.moveTo(a.x - r.leg * 0.5, ly); ctx.lineTo(a.x + r.leg * 0.5, ly); ctx.stroke();
+  ctx.setLineDash([]);
+  dot(a.x, a.y, 26, null, "rgba(255,255,255,.3)", 6);
+  ctx.beginPath(); ctx.arc(a.x, a.y, 26, -1.571, -1.571 + 6.283 * clamp(holdT / STG()[stageIdx].t, 0, 1));
+  ctx.lineWidth = 7; ctx.strokeStyle = col; ctx.stroke();
+  dot(t.x, t.y, cursorR(W), bst.up ? "rgba(52,211,153,.95)" : "rgba(251,191,36,.95)", "#fff", 3);
+}
+function drawParts(dt) {
+  for (let i = parts.length - 1; i >= 0; i--) {
+    const p = parts[i]; p.l -= dt * 1.6;
+    if (p.l <= 0) { parts.splice(i, 1); continue; }
+    p.x += p.vx * dt; p.y += p.vy * dt; p.vx *= 0.96; p.vy *= 0.96;
+    ctx.globalAlpha = p.l; ctx.fillStyle = `hsl(${p.h} 90% 65%)`;
+    if (p.s) { star(p.x, p.y, 8 * p.l + 2, 3 * p.l + 1, p.l * 6); ctx.fill(); }
+    else { ctx.beginPath(); ctx.arc(p.x, p.y, 5 * p.l + 1, 0, 6.283); ctx.fill(); }
+  }
+  ctx.globalAlpha = 1;
+}
+function updateChecks(l, r) {
+  const items = [["Ты в кадре", !!l], [EXn().need, r.ok]], key = items.map((i) => +i[1]).join("") + exId;
+  if (key !== lastChecks) {
+    lastChecks = key;
+    $("checks").innerHTML = items.map(([t, ok]) => `<div class="flex items-center gap-1.5 text-xs font-bold ${ok ? "text-emerald-300" : "text-slate-400"}"><span>${ok ? "✅" : "⬜"}</span>${t}</div>`).join("");
+  }
+  return items.every((i) => i[1]);
+}
+
+// ===== Главный цикл =====
+function loop(now) {
+  const dt = Math.min(0.1, (now - lastNow) / 1000 || 0); lastNow = now;
+  if (video.videoWidth && (canvas.width !== video.videoWidth || canvas.height !== video.videoHeight)) { canvas.width = video.videoWidth; canvas.height = video.videoHeight; fitStage(); }
+  const W = canvas.width, H = canvas.height, e = EXn();
+
+  if (video.currentTime !== lastVideoTime && video.readyState >= 2) {
+    lastVideoTime = video.currentTime;
+    try { lastTs = Math.max(performance.now(), lastTs + 1); raw = pose.detectForVideo(video, lastTs).landmarks?.[0] || null; lastError = ""; }
+    catch (er) { const m = String(er.message || er); if (m !== lastError) console.error(er); lastError = m; } // не засоряем консоль каждый кадр
+  }
+  if (raw) {
+    lostT = 0;
+    if (!sm) sm = raw.map((p) => ({ ...p }));
+    else { const f = 1 - Math.exp(-dt * 16); raw.forEach((p, i) => { const s = sm[i]; s.x += (p.x - s.x) * f; s.y += (p.y - s.y) * f; s.visibility = p.visibility; }); }
+  } else if ((lostT += dt) > 0.4) sm = null;
+  const l = sm;
+
+  ctx.clearRect(0, 0, W, H); ctx.drawImage(video, 0, 0, W, H);
+  tgt.spawn += dt; jx = jy = null;
+  let r = { per: {}, val: null, ok: false };
+  const play = state === "playing", showT = play || state === "paused" || state === "countdown";
+
+  if (l) {
+    drawSkeleton(l, W, H);
+    r = read(l, W, H, dt);
+    txt("debug", `Скелет: найден · ${delegateUsed}`);
+    if (r.ok) {
+      if (e.type === "s") {
+        for (const sd of SIDES()) cursor(sd, P(l, K[sd].w, W, H), W);
+        if (showT) spheres(l, W, H, dt, now, play);
+      } else if (e.type === "r") rings(l, W, H, r);
+      else if (showT) drawBal(l, W, H, r);
+    }
+  } else { sa = {}; BL.px = null; txt("debug", lastError ? "Ошибка: " + lastError : `Скелет: не найден · ${delegateUsed}`); }
+  if (!r.ok) trail.right.length = trail.left.length = 0;
+
+  if (state === "menu") { okFor = updateChecks(l, r) ? okFor + dt : 0; $("start-btn").disabled = okFor < 0.8; }
+
+  if (play) {
+    tgt.age += dt; stats[stageIdx].time += dt;
+    if (e.type === "b") balLogic(r, dt);
+    else if (!r.ok) holds = { right: 0, left: 0 };
+    else {
+      const amp = e.type === "s" ? r.val : Math.abs(r.val - e.rest);
+      maxAll = Math.max(maxAll, amp); stats[stageIdx].max = Math.max(stats[stageIdx].max, amp);
+    }
+  }
+  if (e.type === "r" && r.ok) {
+    pNow = clamp((r.val - e.rest) / (e.goal - e.rest), 0, 1);
+    if (play) {
+      if (phase === "rest") { if (pNow >= 0.9) { holdT += dt; if (holdT >= 0.25) { phase = "goal"; holdT = 0; beep(660, 0.1); } } else holdT = Math.max(0, holdT - dt * 2); }
+      else if (pNow <= 0.2) { phase = "rest"; award(100, jx, jy); advance(); }
+    }
+  } else if (e.type === "b") pNow = clamp(holdT / STG()[stageIdx].t, 0, 1);
+  else pNow = 0;
+
+  drawParts(dt);
+  hud(r, e, dt);
+  requestAnimationFrame(loop);
+}
+
+function hud(r, e, dt) {
+  const v = r.val, b = e.type === "b", sc = e.sc || 180, st = STG()[stageIdx];
+  const vt = v == null ? "—" : Math.round(v) + (b ? "%" : "°");
+  txt("angle", vt); txt("c-angle", vt);
+  txt("l1", b ? "Устойчивость" : "Угол"); txt("l-angle", b ? "Устойчивость" : "Угол"); txt("l-max", b ? "Лучшее удержание" : "Амплитуда");
+  txt("lr", e.sided && mode === "both" && r.per.right != null && r.per.left != null ? `П ${Math.round(r.per.right)}° · Л ${Math.round(r.per.left)}°` : "");
+  $("abar").style.width = v == null ? "0%" : clamp((v / sc) * 100, 0, 100).toFixed(1) + "%";
+  txt("c-max", U(maxAll)); txt("c-hits", `${stageHits}/${st.c}`); txt("c-time", fmt(stats.reduce((a, s) => a + s.time, 0)));
+  const tm = $("tmark");
+  tm.style.display = state === "playing" ? "block" : "none";
+  tm.style.left = (((e.type === "s" ? tgt.theta : e.goal) / sc) * 100).toFixed(1) + "%";
+  shown = ema(shown, score, dt, 8); txt("score", String(Math.round(shown)));
+
+  let text = "Ожидание...", cls = "text-slate-300";
+  if (state === "menu") text = "Подготовка";
+  else if (state === "paused") text = "Пауза";
+  else if (state === "playing") {
+    if (!r.ok) { text = "Вернись в кадр"; cls = "text-amber-300"; }
+    else if (e.type === "s") {
+      const th = tgt.theta;
+      if (v < th - 10) { text = `Выше! Цель ~${Math.round(th)}°`; cls = "text-amber-300"; }
+      else if (v > th + 10) { text = `Чуть ниже, цель ~${Math.round(th)}°`; cls = "text-sky-300"; }
+      else { text = "Отлично, держи!"; cls = "text-emerald-300"; }
+    } else if (e.type === "r") { text = phase === "rest" ? e.go : e.back; cls = phase === "rest" ? "text-sky-300" : "text-emerald-300"; }
+    else if (phase === "wait") { text = bst.down ? "Готово, начинаем" : "Встань на обе ноги"; cls = "text-sky-300"; }
+    else if (bst.up) { text = v > 40 ? "Держи!" : "Держи ровнее"; cls = v > 40 ? "text-emerald-300" : "text-amber-300"; }
+    else { text = bst.wrong ? `Другую ногу: ${legName()}` : `Подними ${legName()} ногу`; cls = "text-amber-300"; }
+  }
+  txt("status", text); cls = "text-xs font-extrabold mt-1.5 " + cls;
+  if ($("status").className !== cls) $("status").className = cls;
+
+  pD = ema(pD, pNow, dt, 14);
+  $("rg").style.setProperty("--p", (pD * 100).toFixed(1));
+  if (b) { txt("rcount", Math.max(0, Math.ceil(st.t - holdT)) + "с"); txt("rphase", `${stageHits}/${st.c} · ${legName()}`); }
+  else { txt("rcount", `${stageHits}/${st.c}`); txt("rphase", phase === "rest" ? "к цели" : "назад"); }
+}
+
+// ===== События =====
+$("start-btn").onclick = () => { beep(520, 0.08); beginGame(); };
+$("again-btn").onclick = resetAll;
+$("restart-btn").onclick = () => { if (state !== "loading") resetAll(); };
+// Пауза: продолжение идёт через короткий отсчёт, чтобы ребёнок успел встать на место.
+const pause = () => {
+  if (state === "playing") { setState("paused"); txt("big", "⏸"); txt("sub", "Пауза"); try { speechSynthesis.cancel(); } catch {} }
+  else if (state === "paused") countdown("Продолжаем");
+};
+$("pause-btn").onclick = pause;
+$("snd-btn").onclick = () => { sound = !sound; txt("snd-btn", sound ? "🔊" : "🔇"); if (!sound) try { speechSynthesis.cancel(); } catch {} };
+document.addEventListener("visibilitychange", () => { if (document.hidden && state === "playing") pause(); });
+window.addEventListener("pagehide", stopCamera);
+window.addEventListener("resize", fitStage);
+window.addEventListener("orientationchange", () => setTimeout(fitStage, 300));
+window.KidMove = {
+  exercises: Object.keys(EX),
+  select(id, m) { if (EX[id]) exId = id; if (MODES.includes(m)) mode = m; if (state !== "loading") resetAll(); },
+  start() { if (state === "menu") beginGame(); },
+  pause, stopCamera
+};
+
+init();
+</script>
+</body>
+</html>

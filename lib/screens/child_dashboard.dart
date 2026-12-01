@@ -9,6 +9,7 @@ import '../services/repo.dart';
 import '../services/sound_monitor.dart';
 import 'child_pair_screen.dart';
 import 'child_signals.dart';
+import 'kidmove_screen.dart';
 import 'monitor_widgets.dart';
 import 'permissions_screen.dart';
 import 'settings_screen.dart';
@@ -333,6 +334,19 @@ class _ChildDashboardState extends State<ChildDashboard> {
         _onlineRow(),
         const SizedBox(height: 14),
         const ChildSignalsCard(),
+        const SizedBox(height: 16),
+        Card(
+          clipBehavior: Clip.antiAlias,
+          child: ListTile(
+            contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+            leading: const ToneIcon(Icons.directions_run_rounded, tone: Tone.accent, size: 48),
+            title: const Text('Зарядка', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800)),
+            subtitle: Text('Игра с камерой: упражнения, звёзды и рекорды. Итог увидит родитель.',
+                style: TextStyle(color: p.muted)),
+            trailing: Icon(Icons.chevron_right_rounded, color: p.muted),
+            onTap: () => _push(const KidMoveScreen()),
+          ),
+        ),
         const SizedBox(height: 16),
         _monitorSection(context),
         const SizedBox(height: 16),

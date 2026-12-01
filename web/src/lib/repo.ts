@@ -18,6 +18,12 @@ export interface EventRec {
   isTest: boolean; seen: boolean; createdAt: Date | null;
 }
 
+/** Итог тренировки KidMove («Зарядка» на телефоне ребёнка). Только числа, видео не хранится. */
+export interface WorkoutRec {
+  id: string; childUid: string; exercise: string; mode: string; score: number; hits: number; stars: number;
+  seconds: number; maxAmplitude: number; unit: 'deg' | 's'; record: boolean; createdAt: Date | null;
+}
+
 const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // как в Flutter-приложении
 
 export function generateCode(): string {
@@ -107,6 +113,24 @@ export async function getSessionsSince(parentUid: string, days: number): Promise
     .filter((x) => x.createdAt && x.createdAt.getTime() >= from);
 }
 
+/** Последние тренировки зарядки KidMove. Нужен составной индекс (firestore.indexes.json). */
+export function watchWorkouts(parentUid: string, cb: (w: WorkoutRec[]) => void, onError?: (e: Error) => void): Unsubscribe {
+  return onSnapshot(
+    query(collection(db, 'workouts'), where('parentUid', '==', parentUid), orderBy('createdAt', 'desc'), limit(100)),
+    (s) => cb(s.docs.map((d) => {
+      const m = d.data();
+      const n = (v: unknown) => (typeof v === 'number' ? v : 0);
+      return {
+        id: d.id, childUid: String(m.childUid ?? ''), exercise: String(m.exercise ?? ''), mode: String(m.mode ?? ''),
+        score: n(m.score), hits: n(m.hits), stars: n(m.stars), seconds: n(m.seconds), maxAmplitude: n(m.maxAmplitude),
+        unit: m.unit === 's' ? 's' : 'deg', record: m.record === true,
+        createdAt: m.createdAt instanceof Timestamp ? m.createdAt.toDate() : null,
+      };
+    })),
+    onError,
+  );
+}
+
 export async function markSeen(ids: string[]): Promise<void> {
   for (let i = 0; i < ids.length; i += 400) {
     const b = writeBatch(db);
@@ -115,11 +139,13 @@ export async function markSeen(ids: string[]): Promise<void> {
   }
 }
 
-/** Отвязка: события этого ребёнка, затем devices (правило смотрит на связь), затем сама связь. */
+/** Отвязка: события и зарядки этого ребёнка, затем devices (правило смотрит на связь), затем сама связь. */
 export async function unlinkChild(parentUid: string, childUid: string): Promise<void> {
   const events = await getDocs(query(collection(db, 'events'),
     where('parentUid', '==', parentUid), where('childUid', '==', childUid)));
   await deleteAll(events.docs);
+  await deleteAll((await getDocs(query(collection(db, 'workouts'),
+    where('parentUid', '==', parentUid), where('childUid', '==', childUid)))).docs);
   await deleteDoc(doc(db, 'devices', childUid)).catch(() => undefined);
   await deleteDoc(doc(db, 'links', childUid));
 }
@@ -142,6 +168,7 @@ export async function deleteParentData(uid: string): Promise<void> {
   }
   await deleteAll(sessions.docs);
   await deleteAll((await getDocs(query(collection(db, 'events'), where('parentUid', '==', uid)))).docs);
+  await deleteAll((await getDocs(query(collection(db, 'workouts'), where('parentUid', '==', uid)))).docs);
   await deleteAll((await getDocs(query(collection(db, 'pairings'), where('parentUid', '==', uid)))).docs);
   const links = await getDocs(query(collection(db, 'links'), where('parentUid', '==', uid)));
   for (const l of links.docs) await deleteDoc(doc(db, 'devices', l.id)).catch(() => undefined);

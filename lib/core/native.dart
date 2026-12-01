@@ -35,6 +35,9 @@ class Native {
 
   static Future<void> openBatterySettings() => _soft('openBatterySettings');
 
+  /// Не гасить экран (экран «Зарядка»: ребёнок двигается и не касается телефона).
+  static Future<void> keepScreenOn(bool on) => _soft('keepScreenOn', {'on': on});
+
   static Future<void> _soft(String method, [Map<String, dynamic>? args]) async {
     try {
       await _ch.invokeMethod<void>(method, args);

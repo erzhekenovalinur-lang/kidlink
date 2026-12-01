@@ -12,6 +12,7 @@ import 'events_screen.dart';
 import 'session_history_screen.dart';
 import 'settings_screen.dart';
 import 'weekly_report_screen.dart';
+import 'workouts_screen.dart';
 
 String _greeting() {
   final h = DateTime.now().hour;
@@ -129,6 +130,18 @@ class _ParentDashboardState extends State<ParentDashboard> {
                     onTap: () => _push(const WeeklyReportScreen()),
                   ),
                 ),
+                const SizedBox(height: 10),
+                Card(
+                  clipBehavior: Clip.antiAlias,
+                  child: ListTile(
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                    leading: const ToneIcon(Icons.directions_run_rounded, tone: Tone.accent, size: 44),
+                    title: const Text('Зарядка', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+                    subtitle: Text('Упражнения ребёнка в игре KidMove: очки, повторы, время', style: TextStyle(color: p.muted)),
+                    trailing: Icon(Icons.chevron_right_rounded, color: p.muted),
+                    onTap: () => _push(WorkoutsScreen(names: names)),
+                  ),
+                ),
               ],
               StreamBuilder<List<EventRecord>>(
                 stream: _events,
@@ -176,7 +189,7 @@ class _ChildCardState extends State<_ChildCard> {
       builder: (c) => AlertDialog(
         title: const Text('Отвязать устройство?'),
         content: Text('«${widget.link.childName}» больше не будет доступен для запросов. '
-            'События этого телефона тоже будут удалены.'),
+            'События и итоги зарядки этого телефона тоже будут удалены.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Отмена')),
           FilledButton(

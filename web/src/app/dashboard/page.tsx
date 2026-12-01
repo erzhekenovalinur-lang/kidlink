@@ -112,8 +112,9 @@ function ChildCard({ link, parentUid, last }: { link: ChildLink; parentUid: stri
       <div className="row" style={{ marginBottom: 0 }}>
         <Link className="btn soft" href="/events/"><Icon name="bell" size={18} />События</Link>
         <Link className="btn quiet" href="/report/"><Icon name="chart" size={18} />Неделя</Link>
+        <Link className="btn quiet" href="/workouts/"><Icon name="run" size={18} />Зарядка</Link>
         <button className="quiet" onClick={async () => {
-          if (!confirm(`Отвязать телефон «${link.childName}»? События этого телефона тоже будут удалены.`)) return;
+          if (!confirm(`Отвязать телефон «${link.childName}»? События и итоги зарядки этого телефона тоже будут удалены.`)) return;
           try { await unlinkChild(parentUid, link.childUid); }
           catch (e) { alert(`Не удалось отвязать: ${e instanceof Error ? e.message : String(e)}`); }
         }}><Icon name="trash" size={18} />Отвязать</button>

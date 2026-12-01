@@ -97,6 +97,12 @@ class MainActivity : FlutterActivity() {
                                 ))
                             }
                         }
+                        "keepScreenOn" -> {
+                            // Зарядка KidMove: ребёнок не касается экрана, экран не должен гаснуть.
+                            val flag = android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+                            if (call.argument<Boolean>("on") == true) window.addFlags(flag) else window.clearFlags(flag)
+                            result.success(null)
+                        }
                         "openBatterySettings" -> {
                             startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
                             result.success(null)

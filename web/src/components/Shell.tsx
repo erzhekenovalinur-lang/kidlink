@@ -14,6 +14,7 @@ const NAV: { href: string; label: string; icon: IconName }[] = [
   { href: '/dashboard/', label: 'Главная', icon: 'home' },
   { href: '/events/', label: 'События', icon: 'bell' },
   { href: '/report/', label: 'Неделя', icon: 'chart' },
+  { href: '/workouts/', label: 'Зарядка', icon: 'run' },
   { href: '/pair/', label: 'Привязать', icon: 'link' },
   { href: '/settings/', label: 'Настройки', icon: 'settings' },
 ];

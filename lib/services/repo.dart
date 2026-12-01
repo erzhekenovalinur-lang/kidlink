@@ -90,6 +90,56 @@ class EventRecord {
   }
 }
 
+/// Итог одной тренировки KidMove («Зарядка»). Только цифры: видео с камеры не хранится и не отправляется.
+class WorkoutRecord {
+  WorkoutRecord({
+    required this.id,
+    required this.childUid,
+    required this.exercise,
+    required this.mode,
+    required this.score,
+    required this.hits,
+    required this.stars,
+    required this.seconds,
+    required this.maxAmplitude,
+    required this.unit,
+    required this.record,
+    this.createdAt,
+  });
+  final String id;
+  final String childUid;
+  final String exercise;
+  final String mode;
+  final int score;
+  final int hits;
+  final int stars;
+  final int seconds;
+  /// Лучшая амплитуда в градусах (unit 'deg') или лучшее удержание в секундах (unit 's').
+  final double maxAmplitude;
+  final String unit;
+  final bool record;
+  final DateTime? createdAt;
+
+  factory WorkoutRecord.fromDoc(DocumentSnapshot<Map<String, dynamic>> d) {
+    final m = d.data() ?? {};
+    int i(String k) => ((m[k] ?? 0) as num).toInt();
+    return WorkoutRecord(
+      id: d.id,
+      childUid: (m['childUid'] ?? '') as String,
+      exercise: (m['exercise'] ?? '') as String,
+      mode: (m['mode'] ?? '') as String,
+      score: i('score'),
+      hits: i('hits'),
+      stars: i('stars'),
+      seconds: i('seconds'),
+      maxAmplitude: ((m['maxAmplitude'] ?? 0) as num).toDouble(),
+      unit: (m['unit'] ?? 'deg') as String,
+      record: m['record'] == true,
+      createdAt: _dt(m['createdAt']),
+    );
+  }
+}
+
 class Repo {
   static FirebaseFirestore get _db => FirebaseFirestore.instance;
   static String get uid => FirebaseAuth.instance.currentUser!.uid;
@@ -158,7 +208,7 @@ class Repo {
     await batch.commit();
   }
 
-  /// Отвязка: события этого ребёнка, затем devices (правило смотрит на связь),
+  /// Отвязка: события и зарядки этого ребёнка, затем devices (правило смотрит на связь),
   /// затем сама связь. Так же делает сайт (web/src/lib/repo.ts).
   static Future<void> unlink(String childUid) async {
     final events = await _db
@@ -167,6 +217,12 @@ class Repo {
         .where('childUid', isEqualTo: childUid)
         .get();
     await _deleteDocs(events.docs.map((d) => d.reference).toList());
+    final workouts = await _db
+        .collection('workouts')
+        .where('parentUid', isEqualTo: uid)
+        .where('childUid', isEqualTo: childUid)
+        .get();
+    await _deleteDocs(workouts.docs.map((d) => d.reference).toList());
     try {
       await _db.collection('devices').doc(childUid).delete();
     } on FirebaseException catch (_) {}
@@ -390,6 +446,55 @@ class Repo {
     }
   }
 
+  // ---------- зарядка KidMove ----------
+
+  static const workoutExercises = ['raise', 'up', 'curl', 'squat', 'knee', 'bend', 'balance'];
+
+  /// Сохраняет итог тренировки KidMove для родителя. Только числа из события «finish» игры.
+  /// Идёт одним батчем с отметкой devices/{uid}.wkLast/wkAt: правила пускают
+  /// не больше одной тренировки в 20 секунд (защита от засорения).
+  static Future<void> saveWorkout(Map<String, dynamic> d) async {
+    final link = await getChildLink();
+    if (link == null) throw AppError('Телефон не привязан к родителю');
+    final exercise = d['exercise'];
+    if (exercise is! String || !workoutExercises.contains(exercise)) {
+      throw AppError('Неизвестное упражнение');
+    }
+    final mode = d['mode'] is String && ['right', 'left', 'both'].contains(d['mode']) ? d['mode'] as String : 'right';
+    int n(String k, int max) => ((d[k] is num) ? (d[k] as num).round() : 0).clamp(0, max);
+    final amp = (d['maxAmplitude'] is num) ? (d['maxAmplitude'] as num).toDouble().clamp(0.0, 360.0) : 0.0;
+    final ref = _db.collection('workouts').doc();
+    final batch = _db.batch();
+    batch.set(ref, {
+      'parentUid': link.parentUid,
+      'childUid': uid,
+      'exercise': exercise,
+      'mode': mode,
+      'score': n('score', 100000),
+      'hits': n('hits', 200),
+      'stars': n('stars', 3).clamp(1, 3),
+      'seconds': n('seconds', 7200),
+      'maxAmplitude': (amp * 10).round() / 10,
+      'unit': d['unit'] == 's' ? 's' : 'deg',
+      'record': d['record'] == true,
+      'createdAt': FieldValue.serverTimestamp(),
+    });
+    batch.set(_db.collection('devices').doc(uid), {
+      'wkLast': ref.id,
+      'wkAt': FieldValue.serverTimestamp(),
+    }, SetOptions(merge: true));
+    await batch.commit();
+  }
+
+  /// Последние тренировки детей этого родителя. Нужен составной индекс (firestore.indexes.json).
+  static Stream<List<WorkoutRecord>> parentWorkouts() => _db
+      .collection('workouts')
+      .where('parentUid', isEqualTo: uid)
+      .orderBy('createdAt', descending: true)
+      .limit(100)
+      .snapshots()
+      .map((s) => s.docs.map(WorkoutRecord.fromDoc).toList());
+
   // ---------- удаление данных ----------
 
   static Future<void> _deleteDocs(List<DocumentReference> refs) async {
@@ -409,6 +514,8 @@ class Repo {
     if (user.isAnonymous) {
       final ev = await _db.collection('events').where('childUid', isEqualTo: myUid).get();
       await _deleteDocs(ev.docs.map((d) => d.reference).toList());
+      final wk = await _db.collection('workouts').where('childUid', isEqualTo: myUid).get();
+      await _deleteDocs(wk.docs.map((d) => d.reference).toList());
       await _deleteDocs([
         _db.collection('devices').doc(myUid),
         _db.collection('links').doc(myUid),
@@ -428,6 +535,9 @@ class Repo {
 
     final events = await _db.collection('events').where('parentUid', isEqualTo: myUid).get();
     await _deleteDocs(events.docs.map((d) => d.reference).toList());
+
+    final workouts = await _db.collection('workouts').where('parentUid', isEqualTo: myUid).get();
+    await _deleteDocs(workouts.docs.map((d) => d.reference).toList());
 
     final pairings =
         await _db.collection('pairings').where('parentUid', isEqualTo: myUid).get();

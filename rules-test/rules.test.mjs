@@ -432,3 +432,89 @@ describe('удаление данных', () => {
     for (const d of snap.docs) await assertSucceeds(deleteDoc(d.ref));
   });
 });
+
+// ---------- зарядка KidMove ----------
+function workoutData(over = {}) {
+  return {
+    parentUid: PARENT_A, childUid: CHILD_A, exercise: 'squat', mode: 'right', score: 1500, hits: 15,
+    stars: 2, seconds: 95, maxAmplitude: 62.5, unit: 'deg', record: true, createdAt: serverTimestamp(), ...over,
+  };
+}
+
+/** Тренировка создаётся одним батчем с отметкой частоты в devices/{deviceUid} (как в приложении). */
+function addWorkout(db, deviceUid, id, data, { withStep = true, stepId = id } = {}) {
+  const b = writeBatch(db);
+  b.set(doc(db, 'workouts', id), data);
+  if (withStep) b.set(doc(db, 'devices', deviceUid), { wkLast: stepId, wkAt: serverTimestamp() }, { merge: true });
+  return b.commit();
+}
+
+describe('зарядка KidMove', () => {
+  test('корректная тренировка принимается, родитель её читает', async () => {
+    await assertSucceeds(addWorkout(child(CHILD_A), CHILD_A, 'w1', workoutData()));
+    await assertSucceeds(getDoc(doc(parent(PARENT_A), 'workouts', 'w1')));
+    await assertSucceeds(getDocs(query(collection(parent(PARENT_A), 'workouts'), where('parentUid', '==', PARENT_A))));
+  });
+
+  test('баланс (секунды) и дробная амплитуда принимаются', async () => {
+    await assertSucceeds(addWorkout(child(CHILD_A), CHILD_A, 'w1',
+      workoutData({ exercise: 'balance', unit: 's', maxAmplitude: 14.2, mode: 'both', record: false, stars: 1 })));
+  });
+
+  test('без отметки частоты или с чужим id тренировка отклоняется', async () => {
+    await assertFails(addWorkout(child(CHILD_A), CHILD_A, 'w1', workoutData(), { withStep: false }));
+    await assertFails(addWorkout(child(CHILD_A), CHILD_A, 'w1', workoutData(), { stepId: 'other' }));
+  });
+
+  test('вторая тренировка сразу же отклоняется, через 20+ секунд проходит', async () => {
+    await assertSucceeds(addWorkout(child(CHILD_A), CHILD_A, 'w1', workoutData()));
+    await assertFails(addWorkout(child(CHILD_A), CHILD_A, 'w2', workoutData()));
+    await seed((db) => updateDoc(doc(db, 'devices', CHILD_A), { wkAt: Timestamp.fromMillis(Date.now() - 25_000) }));
+    await assertSucceeds(addWorkout(child(CHILD_A), CHILD_A, 'w2', workoutData()));
+  });
+
+  test('ребёнок не подкручивает отметку частоты напрямую', async () => {
+    const db = child(CHILD_A);
+    await assertFails(updateDoc(doc(db, 'devices', CHILD_A), { wkLast: 'x', wkAt: Timestamp.fromMillis(Date.now() - 60_000) }));
+    await assertFails(updateDoc(doc(db, 'devices', CHILD_A), { wkAt: serverTimestamp() }));
+  });
+
+  test('чужой родитель, чужой ребёнок, непривязанный ребёнок и родитель не создают тренировку', async () => {
+    await assertFails(addWorkout(child(CHILD_A), CHILD_A, 'w1', workoutData({ parentUid: PARENT_B })));
+    await assertFails(addWorkout(child(CHILD_A), CHILD_A, 'w1', workoutData({ childUid: CHILD_B })));
+    await assertFails(addWorkout(child(CHILD_NEW), CHILD_NEW, 'w1', workoutData({ childUid: CHILD_NEW })));
+    await assertFails(addWorkout(parent(PARENT_A), CHILD_A, 'w1', workoutData()));
+  });
+
+  test('формат: упражнение, сторона, числа, лишние и пропущенные поля, серверное время', async () => {
+    const bad = [
+      { exercise: 'jump' }, { mode: 'up' }, { score: 12.5 }, { score: -1 }, { score: 100001 },
+      { hits: 201 }, { stars: 0 }, { stars: 4 }, { seconds: 7201 }, { maxAmplitude: 400 },
+      { maxAmplitude: 'много' }, { unit: 'с' }, { record: 'да' }, { video: 'x' },
+      { createdAt: Timestamp.now() },
+    ];
+    for (const [i, over] of bad.entries()) {
+      await assertFails(addWorkout(child(CHILD_A), CHILD_A, `bad${i}`, workoutData(over)));
+    }
+    const { score, ...noScore } = workoutData();
+    await assertFails(addWorkout(child(CHILD_A), CHILD_A, 'w1', noScore));
+  });
+
+  test('чужой родитель не читает, изменять нельзя никому, удалять могут родитель и ребёнок', async () => {
+    await seed((db) => setDoc(doc(db, 'workouts', 'wA'), { ...workoutData(), createdAt: Timestamp.now() }));
+    await assertFails(getDoc(doc(parent(PARENT_B), 'workouts', 'wA')));
+    await assertFails(getDocs(query(collection(parent(PARENT_B), 'workouts'), where('parentUid', '==', PARENT_A))));
+    await assertFails(updateDoc(doc(parent(PARENT_A), 'workouts', 'wA'), { score: 1 }));
+    await assertFails(updateDoc(doc(child(CHILD_A), 'workouts', 'wA'), { score: 99999 }));
+    await assertFails(deleteDoc(doc(parent(PARENT_B), 'workouts', 'wA')));
+    await assertSucceeds(deleteDoc(doc(parent(PARENT_A), 'workouts', 'wA')));
+    await seed((db) => setDoc(doc(db, 'workouts', 'wA'), { ...workoutData(), createdAt: Timestamp.now() }));
+    await assertSucceeds(deleteDoc(doc(child(CHILD_A), 'workouts', 'wA')));
+  });
+
+  test('события и присутствие не ломаются из-за новых полей устройства', async () => {
+    await assertSucceeds(addWorkout(child(CHILD_A), CHILD_A, 'w1', workoutData()));
+    await assertSucceeds(addEvent(child(CHILD_A), CHILD_A, 'e1', eventData()));
+    await assertSucceeds(updateDoc(doc(child(CHILD_A), 'devices', CHILD_A), { lastSeen: serverTimestamp(), battery: 50 }));
+  });
+});
