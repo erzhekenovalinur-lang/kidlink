@@ -176,6 +176,33 @@ describe('сигналы ребёнка и заряд батареи', () => {
     await assertFails(addEvent(child(CHILD_A), CHILD_A, 'sig6', eventData({ modelVersion: 'manual' })));
   });
 
+  test('«Нужна помощь» с местоположением: все четыре поля и только у help', async () => {
+    const loc = (over = {}) => ({ lat: 51.128, lng: 71.43, locAcc: 18.5, locAt: Timestamp.now(), ...over });
+    await assertSucceeds(addEvent(child(CHILD_A), CHILD_A, 'loc1', signal('help', loc())));
+    // Не для других типов.
+    await assertFails(addEvent(child(CHILD_A), CHILD_A, 'loc2', signal('checkin', loc())));
+    await assertFails(addEvent(child(CHILD_A), CHILD_A, 'loc3', eventData(loc())));
+    // Неполное или неверное место.
+    const { locAcc: _a, ...noAcc } = loc();
+    await assertFails(addEvent(child(CHILD_A), CHILD_A, 'loc4', signal('help', noAcc)));
+    await assertFails(addEvent(child(CHILD_A), CHILD_A, 'loc5', signal('help', loc({ lat: 91 }))));
+    await assertFails(addEvent(child(CHILD_A), CHILD_A, 'loc6', signal('help', loc({ lng: '71.4' }))));
+    await assertFails(addEvent(child(CHILD_A), CHILD_A, 'loc7', signal('help', loc({ locAcc: -1 }))));
+    await assertFails(addEvent(child(CHILD_A), CHILD_A, 'loc8', signal('help', loc({ locAt: minutes(60 * 48) }))));
+    await assertFails(addEvent(child(CHILD_A), CHILD_A, 'loc9', signal('help', loc({ address: 'дом' }))));
+  });
+
+  test('родитель видит место, но не может его изменить', async () => {
+    await seed((db) => setDoc(doc(db, 'events', 'locR'), {
+      ...eventData({ type: 'help', label: '', confidence: 1, modelVersion: 'manual' }),
+      createdAt: Timestamp.now(), lat: 51.1, lng: 71.4, locAcc: 20, locAt: Timestamp.now(),
+    }));
+    const snap = await assertSucceeds(getDoc(doc(parent(PARENT_A), 'events', 'locR')));
+    if (snap.data().lat !== 51.1) throw new Error('lat не прочитался');
+    await assertFails(getDoc(doc(parent(PARENT_B), 'events', 'locR')));
+    await assertFails(updateDoc(doc(parent(PARENT_A), 'events', 'locR'), { lat: 0 }));
+  });
+
   test('сигнал за другого ребёнка отклоняется', async () => {
     await assertFails(addEvent(child(CHILD_B), CHILD_B, 'sig7', signal('help')));
   });

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../services/repo.dart';
 import 'event_types.dart';
+import 'help_location.dart';
 import 'theme.dart';
 import 'ui.dart';
 
@@ -69,6 +70,7 @@ class EventTile extends StatelessWidget {
                     ].join(' · '),
                     style: TextStyle(fontSize: 13, color: p.muted),
                   ),
+                  if (help) HelpLocationInfo(e: e),
                   if (!e.isTest && !signal && e.label.isNotEmpty)
                     Text('Класс модели: ${e.label}', style: TextStyle(fontSize: 12, color: p.muted)),
                   if (!e.isTest && !signal) ...[

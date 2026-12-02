@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 
 import '../core/event_tile.dart';
 import '../core/event_types.dart';
+import '../core/help_location.dart';
 import '../core/theme.dart';
 import '../core/ui.dart';
 import '../services/repo.dart';
@@ -357,6 +358,8 @@ class _HelpAlert extends StatelessWidget {
             const SizedBox(height: 10),
             const Text('Ребёнок сам нажал кнопку. Свяжитесь с ним. Если есть опасность, звоните 112.',
                 style: TextStyle(fontSize: 15, height: 1.4)),
+            // Место из самого свежего сигнала, где оно есть.
+            HelpLocationInfo(e: events.firstWhere((x) => x.hasLocation, orElse: () => e), big: true),
             const SizedBox(height: 14),
             FilledButton.icon(
               style: FilledButton.styleFrom(backgroundColor: p.danger, minimumSize: const Size.fromHeight(52)),

@@ -17,6 +17,7 @@ class _PermissionsScreenState extends State<PermissionsScreen>
     with WidgetsBindingObserver {
   PermissionStatus? _mic;
   PermissionStatus? _notif;
+  PermissionStatus? _loc;
 
   @override
   void initState() {
@@ -39,10 +40,12 @@ class _PermissionsScreenState extends State<PermissionsScreen>
   Future<void> _refresh() async {
     final m = await Permission.microphone.status;
     final n = await Permission.notification.status;
+    final l = await Permission.locationWhenInUse.status;
     if (mounted) {
       setState(() {
         _mic = m;
         _notif = n;
+        _loc = l;
       });
     }
   }
@@ -53,7 +56,8 @@ class _PermissionsScreenState extends State<PermissionsScreen>
     await _refresh();
   }
 
-  Widget _row(String title, IconData icon, String why, PermissionStatus? s, Permission perm) {
+  Widget _row(String title, IconData icon, String why, PermissionStatus? s, Permission perm,
+      {bool optional = false}) {
     final p = context.kid;
     final ok = s?.isGranted ?? false;
     return Padding(
@@ -61,8 +65,11 @@ class _PermissionsScreenState extends State<PermissionsScreen>
       child: SectionCard(
         title: title,
         icon: icon,
-        tone: ok ? Tone.ok : Tone.warn,
-        trailing: StatusPill(text: ok ? 'Разрешено' : 'Нужно', tone: ok ? Tone.ok : Tone.warn),
+        tone: ok ? Tone.ok : optional ? Tone.brand : Tone.warn,
+        trailing: StatusPill(
+          text: ok ? 'Разрешено' : optional ? 'По желанию' : 'Нужно',
+          tone: ok ? Tone.ok : optional ? Tone.muted : Tone.warn,
+        ),
         children: [
           Text(why, style: TextStyle(fontSize: 15, height: 1.45, color: p.muted)),
           if (!ok) ...[
@@ -97,6 +104,10 @@ class _PermissionsScreenState extends State<PermissionsScreen>
           _row('Уведомления', Icons.notifications_rounded,
               'Обязательны: по постоянному уведомлению видно, что микрофон включён. Без этого разрешения режимы с микрофоном не запускаются.',
               _notif, Permission.notification),
+          _row('Местоположение', Icons.location_on_rounded,
+              'По желанию. Место телефона отправляется родителю только вместе с кнопкой «Нужна помощь», '
+              'один раз в момент нажатия. Постоянной слежки нет. Без разрешения сигнал уйдёт без места.',
+              _loc, Permission.locationWhenInUse, optional: true),
           SectionCard(
             title: 'Работа в фоне',
             icon: Icons.battery_charging_full_rounded,

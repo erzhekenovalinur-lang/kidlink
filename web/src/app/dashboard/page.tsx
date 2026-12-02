@@ -8,7 +8,7 @@ import Shell from '@/components/Shell';
 import { useAuth } from '@/lib/auth';
 import { SOUND_TYPES, eventTitle } from '@/lib/eventTypes';
 import {
-  markSeen, unlinkChild, watchDevice, watchEvents, watchLinks,
+  locCaption, mapUrl, markSeen, unlinkChild, watchDevice, watchEvents, watchLinks,
   type ChildLink, type DeviceState, type EventRec,
 } from '@/lib/repo';
 
@@ -64,18 +64,38 @@ function BatteryPill({ level, charging }: { level: number; charging: boolean }) 
 
 function HelpAlert({ events, names }: { events: EventRec[]; names: Map<string, string> }) {
   const e = events[0];
+  // Место из самого свежего сигнала, где оно есть.
+  const loc = events.find((x) => x.loc)?.loc ?? null;
   return (
     <div className="help-alert" role="alert">
       <span className="ico lg tone-danger"><Icon name="sos" size={30} /></span>
-      <div style={{ flex: 1, minWidth: 0 }}>
+      {/* Основа 320px: если места мало, кнопки уходят на новую строку, а не сжимают текст. */}
+      <div style={{ flex: '1 1 320px', minWidth: 0 }}>
         <h2>{names.get(e.childUid) ?? 'Ребёнок'}: «Нужна помощь»</h2>
         <p className="small" style={{ margin: '2px 0 6px', fontWeight: 700 }}>
           Нажато в {e.createdAt?.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' }) ?? '…'}
           {events.length > 1 && <> · сигналов: {events.length}</>}
         </p>
         <p style={{ margin: 0 }}>Ребёнок сам нажал кнопку. Свяжитесь с ним. Если есть опасность, звоните 112.</p>
+        {loc ? (
+          <p className="small" style={{ margin: '8px 0 0', fontWeight: 700, display: 'flex', gap: 6, alignItems: 'center' }}>
+            <Icon name="pin" size={18} style={{ color: 'var(--danger)', flex: 'none' }} />
+            <span>Где был телефон{locCaption(loc) && <>: {locCaption(loc)}</>}</span>
+          </p>
+        ) : (
+          <p className="small muted" style={{ margin: '8px 0 0' }}>
+            Место не пришло: геолокация на телефоне ребёнка выключена или не разрешена.
+          </p>
+        )}
       </div>
-      <button className="danger" onClick={() => markSeen(events.map((x) => x.id))}><Icon name="check" size={18} />Увидено</button>
+      <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+        {loc && (
+          <a className="btn ghost danger" href={mapUrl(loc)} target="_blank" rel="noopener noreferrer">
+            <Icon name="pin" size={18} />Открыть на карте
+          </a>
+        )}
+        <button className="danger" onClick={() => markSeen(events.map((x) => x.id))}><Icon name="check" size={18} />Увидено</button>
+      </div>
     </div>
   );
 }

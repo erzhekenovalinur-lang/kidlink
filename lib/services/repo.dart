@@ -3,6 +3,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 
 import '../core/errors.dart';
 import '../core/pairing_code.dart';
+import 'location.dart';
 
 DateTime? _dt(dynamic v) => v is Timestamp ? v.toDate() : null;
 
@@ -65,6 +66,10 @@ class EventRecord {
     required this.isTest,
     required this.seen,
     this.createdAt,
+    this.lat,
+    this.lng,
+    this.locAcc,
+    this.locAt,
   });
   final String id;
   final String childUid;
@@ -74,6 +79,13 @@ class EventRecord {
   final bool isTest;
   final bool seen;
   final DateTime? createdAt;
+
+  /// Где был телефон ребёнка (только у «Нужна помощь», если место удалось определить).
+  final double? lat;
+  final double? lng;
+  final double? locAcc;
+  final DateTime? locAt;
+  bool get hasLocation => lat != null && lng != null;
 
   factory EventRecord.fromDoc(DocumentSnapshot<Map<String, dynamic>> d) {
     final m = d.data() ?? {};
@@ -86,6 +98,10 @@ class EventRecord {
       isTest: m['isTest'] == true,
       seen: m['seen'] == true,
       createdAt: _dt(m['createdAt']),
+      lat: (m['lat'] as num?)?.toDouble(),
+      lng: (m['lng'] as num?)?.toDouble(),
+      locAcc: (m['locAcc'] as num?)?.toDouble(),
+      locAt: _dt(m['locAt']),
     );
   }
 }
@@ -347,6 +363,7 @@ class Repo {
     required double confidence,
     required String modelVersion,
     bool isTest = false,
+    Map<String, dynamic>? extra,
   }) async {
     await (_quotaLoad ??= _loadQuota());
     // Дальше без await до batch.commit: два события подряд не должны оба начать новое окно.
@@ -379,6 +396,7 @@ class Repo {
       'isTest': isTest,
       'seen': false,
       'expireAt': Timestamp.fromDate(now.add(const Duration(days: 30))),
+      ...?extra,
     });
     batch.set(_db.collection('devices').doc(uid), step, SetOptions(merge: true));
     try {
@@ -392,17 +410,39 @@ class Repo {
   /// Сигнал, который ребёнок отправил сам кнопкой: 'checkin' («Всё хорошо») или 'help'
   /// («Нужна помощь»). Это не распознавание: modelVersion 'manual', уверенность 1
   /// (так требуют правила Firestore). Идёт через тот же лимит событий.
-  static Future<void> sendSignal(String type) async {
+  /// [loc] — где телефон, только для 'help'. Возвращает true, если место ушло вместе с сигналом.
+  static Future<bool> sendSignal(String type, {HelpLocation? loc}) async {
     assert(type == 'checkin' || type == 'help');
+    assert(loc == null || type == 'help');
     final link = await getChildLink();
     if (link == null) throw AppError('Телефон не привязан к родителю');
-    await createEvent(
-      parentUid: link.parentUid,
-      type: type,
-      label: '',
-      confidence: 1,
-      modelVersion: 'manual',
-    );
+    Future<void> send(Map<String, dynamic>? extra) => createEvent(
+          parentUid: link.parentUid,
+          type: type,
+          label: '',
+          confidence: 1,
+          modelVersion: 'manual',
+          extra: extra,
+        );
+    if (loc == null) {
+      await send(null);
+      return false;
+    }
+    try {
+      await send({
+        'lat': loc.lat,
+        'lng': loc.lng,
+        'locAcc': loc.accuracy.clamp(0, 100000).toDouble(),
+        'locAt': Timestamp.fromDate(loc.at),
+      });
+      return true;
+    } on FirebaseException catch (e) {
+      // Сервер не принял место (например, правила ещё старые или часы телефона сбиты):
+      // сигнал о помощи важнее, отправляем его без места.
+      if (e.code != 'permission-denied') rethrow;
+      await send(null);
+      return false;
+    }
   }
 
   /// События за последние [days] дней (для отчёта «Как прошла неделя»).

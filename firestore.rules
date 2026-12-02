@@ -20,6 +20,22 @@ service cloud.firestore {
       return prev == null || request.time > prev + duration.value(30, 's');
     }
 
+    // ---------- местоположение в сигнале «Нужна помощь» ----------
+    // Необязательно: либо нет ни одного поля места, либо есть все четыре и только у type 'help'.
+    // lat/lng - градусы, locAcc - точность в метрах, locAt - когда телефон определил место.
+    function eventLocOk(d) {
+      let keys = ['lat', 'lng', 'locAcc', 'locAt'];
+      return !d.keys().hasAny(keys)
+        || (d.keys().hasAll(keys)
+            && d.type == 'help'
+            && d.lat is number && d.lat >= -90 && d.lat <= 90
+            && d.lng is number && d.lng >= -180 && d.lng <= 180
+            && d.locAcc is number && d.locAcc >= 0 && d.locAcc <= 100000
+            && d.locAt is timestamp
+            && d.locAt > request.time - duration.value(1, 'd')
+            && d.locAt < request.time + duration.value(1, 'd'));
+    }
+
     // ---------- лимит событий: не больше 30 за 10 минут с одного устройства ----------
     // Счётчик живёт в devices/{childUid}: evWindowStart (начало окна), evCount, evLast (id
     // последнего события). Каждое событие создаётся в одном батче со «шагом» счётчика:
@@ -144,7 +160,8 @@ service cloud.firestore {
       allow create: if signedIn() && isAnon()
         && request.resource.data.keys().hasOnly(
              ['parentUid', 'childUid', 'type', 'label', 'confidence', 'createdAt',
-              'modelVersion', 'isTest', 'seen', 'expireAt'])
+              'modelVersion', 'isTest', 'seen', 'expireAt', 'lat', 'lng', 'locAcc', 'locAt'])
+        && eventLocOk(request.resource.data)
         && request.resource.data.childUid == request.auth.uid
         // В том же батче счётчик лимита сделал шаг именно для этого события.
         && getAfter(/databases/$(database)/documents/devices/$(request.auth.uid)).data.get('evLast', null) == eventId

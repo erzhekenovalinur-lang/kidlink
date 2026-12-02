@@ -6,7 +6,7 @@ import Icon from '@/components/Icon';
 import Shell from '@/components/Shell';
 import { useAuth } from '@/lib/auth';
 import { EVENT_LOOK, EVENT_TITLES, REAL_EVENT_TYPES, eventTitle, type EventType } from '@/lib/eventTypes';
-import { markSeen, watchEvents, watchLinks, type ChildLink, type EventRec } from '@/lib/repo';
+import { mapUrl, markSeen, watchEvents, watchLinks, type ChildLink, type EventRec } from '@/lib/repo';
 
 function dayLabel(d: Date | null): string {
   if (!d) return 'Только что';
@@ -43,7 +43,14 @@ export default function Events() {
             if (e.isTest) continue;
             if (e.type === 'help') {
               // Не исчезает сама: родитель должен увидеть.
-              new Notification('KidLink: ребёнок просит помощи', { body: 'Нажата кнопка «Нужна помощь». Свяжитесь с ребёнком.', requireInteraction: true });
+              const n = new Notification('KidLink: ребёнок просит помощи', {
+                body: e.loc
+                  ? 'Нажата кнопка «Нужна помощь». Нажмите, чтобы открыть место на карте.'
+                  : 'Нажата кнопка «Нужна помощь». Свяжитесь с ребёнком.',
+                requireInteraction: true,
+              });
+              const loc = e.loc;
+              if (loc) n.onclick = () => { window.open(mapUrl(loc), '_blank', 'noopener'); n.close(); };
             } else if (e.type === 'checkin') {
               new Notification('KidLink: всё хорошо', { body: 'Ребёнок отметился кнопкой «Всё хорошо».' });
             } else {

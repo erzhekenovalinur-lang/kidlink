@@ -16,6 +16,26 @@ export interface SessionRec { id: string; childUid: string; status: string; crea
 export interface EventRec {
   id: string; childUid: string; type: string; label: string; confidence: number;
   isTest: boolean; seen: boolean; createdAt: Date | null;
+  /** Где был телефон ребёнка: только у «Нужна помощь», если место удалось определить. */
+  loc: EventLoc | null;
+}
+export interface EventLoc { lat: number; lng: number; acc: number | null; at: Date | null }
+
+/** Ссылка на точку в Google Картах. */
+export function mapUrl(l: EventLoc): string {
+  return `https://www.google.com/maps/search/?api=1&query=${l.lat.toFixed(6)},${l.lng.toFixed(6)}`;
+}
+
+/** «точность ~20 м · определено в 14:32». */
+export function locCaption(l: EventLoc): string {
+  const parts: string[] = [];
+  if (l.acc != null && l.acc > 0) parts.push(l.acc >= 1000 ? `точность ~${(l.acc / 1000).toFixed(1)} км` : `точность ~${Math.round(l.acc)} м`);
+  if (l.at) {
+    const sameDay = l.at.toDateString() === new Date().toDateString();
+    parts.push(`определено ${sameDay ? 'в ' + l.at.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })
+      : l.at.toLocaleString('ru-RU', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })}`);
+  }
+  return parts.join(' · ');
 }
 
 /** Итог тренировки KidMove («Зарядка» на телефоне ребёнка). Только числа, видео не хранится. */
@@ -76,6 +96,10 @@ function toEvent(d: { id: string; data(): Record<string, unknown> }): EventRec {
     id: d.id, childUid: String(m.childUid ?? ''), type: String(m.type ?? ''), label: String(m.label ?? ''),
     confidence: Number(m.confidence ?? 0), isTest: m.isTest === true, seen: m.seen === true,
     createdAt: m.createdAt instanceof Timestamp ? m.createdAt.toDate() : null,
+    loc: typeof m.lat === 'number' && typeof m.lng === 'number'
+      ? { lat: m.lat, lng: m.lng, acc: typeof m.locAcc === 'number' ? m.locAcc : null,
+          at: m.locAt instanceof Timestamp ? m.locAt.toDate() : null }
+      : null,
   };
 }
 

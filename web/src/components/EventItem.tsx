@@ -1,6 +1,6 @@
 import Icon from './Icon';
 import { eventLook, eventTitle, isSignal } from '@/lib/eventTypes';
-import type { EventRec } from '@/lib/repo';
+import { locCaption, mapUrl, type EventRec } from '@/lib/repo';
 
 export function timeLabel(d: Date | null): string {
   return d ? d.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' }) : '…';
@@ -26,6 +26,11 @@ export default function EventItem({ e, childName, onSeen }: { e: EventRec; child
           {childName && <>{childName} · </>}
           {e.isTest ? 'проверка доставки, не распознавание' : signal ? 'ребёнок нажал кнопку сам' : <>уверенность {pct}%{e.label && <> · модель: {e.label}</>}</>}
         </div>
+        {e.loc && (
+          <a className="maplink" href={mapUrl(e.loc)} target="_blank" rel="noopener noreferrer" onClick={(ev) => ev.stopPropagation()}>
+            <Icon name="pin" size={16} />На карте{locCaption(e.loc) && <> · {locCaption(e.loc)}</>}
+          </a>
+        )}
         {!e.isTest && !signal && <div className={`conf tone-${look.tone}`} style={{ background: 'var(--surface-2)' }}><i style={{ width: `${pct}%` }} /></div>}
       </div>
       <span className="time">{timeLabel(e.createdAt)}{!e.seen && <><br /><span className="pill tone-accent" style={{ padding: '2px 8px', fontSize: 12 }}>новое</span></>}</span>
